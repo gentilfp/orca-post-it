@@ -1,0 +1,140 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "post-it",
+  "name": "Post-it",
+  "version": "0.1.0",
+  "description": "Colorful, local-first sticky notes for Orca. Capture now. Delegate later.",
+  "author": {
+    "name": "gentilfp",
+    "url": "https://github.com/gentilfp"
+  },
+  "repository": "https://github.com/gentilfp/orca-post-it",
+  "homepage": "https://github.com/gentilfp/orca-post-it",
+  "icon": "assets/icon.png",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "post-it",
+        "title": "Post-it",
+        "icon": {
+          "path": "M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5 M15 21v-4a2 2 0 0 1 2-2h4",
+          "mode": "stroke"
+        },
+        "entry": "ui/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "board",
+        "title": "Post-it",
+        "extensions": [".postit"],
+        "entry": "ui/editor.ts",
+        "priority": "default"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "board",
+        "title": "New Post-it board",
+        "extension": ".postit"
+      }
+    ],
+    "commands": [
+      {
+        "id": "postit.open",
+        "title": "Post-it: Open Post-it"
+      },
+      {
+        "id": "postit.newNote",
+        "title": "Post-it: New note"
+      },
+      {
+        "id": "postit.openBoard",
+        "title": "Post-it: Open notes board"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "postit.newNote",
+        "key": "Mod+Alt+N"
+      },
+      {
+        "command": "postit.openBoard",
+        "key": "Mod+Alt+B"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      },
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "storageDir",
+        "title": "Notes folder",
+        "description": "Absolute path of the folder that holds your Post-it notes (one JSON file per note). Leave empty to use Orca's own data folder. Point it at a folder managed by a sync provider such as iCloud Drive, Google Drive, Dropbox or Syncthing to share the same notes between machines; Post-it never talks to the provider itself.",
+        "type": "string",
+        "default": "",
+        "placeholder": "/absolute/path/to/notes-folder"
+      },
+      {
+        "key": "layout",
+        "title": "Board layout",
+        "description": "How notes are drawn in the sidebar and the expanded board.",
+        "type": "string",
+        "enum": ["cards", "list"],
+        "enumLabels": ["Cards", "List"],
+        "default": "cards"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "history:read"
+    }
+  ]
+}
