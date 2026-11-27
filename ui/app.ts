@@ -37,6 +37,7 @@ interface ComposerState {
   open: boolean
   title: string
   body: string
+  color: NoteColorId
   noteId: string | null
   association: NoteAssociation | null
   createdHere: boolean
@@ -156,6 +157,14 @@ function resolveAssoc(n: Note): { projectAvailable: boolean; workspaceAvailable:
 }
 
 function renderCtx(): R.RenderCtx {
+  let notes = 0
+  let archive = 0
+  let trash = 0
+  for (const n of S.notes) {
+    if (n.state === 'active') notes += 1
+    else if (n.state === 'archived') archive += 1
+    else if (n.state === 'trashed') trash += 1
+  }
   return {
     view: S.view,
     viewMode: S.viewMode,
@@ -165,7 +174,8 @@ function renderCtx(): R.RenderCtx {
     context: S.context,
     storage: S.storage,
     searching: S.query.trim() !== '' || S.viewMode !== 'notes',
-    currentProject: currentProject()
+    currentProject: currentProject(),
+    counts: { notes, archive, trash }
   }
 }
 
@@ -186,18 +196,47 @@ function renderSubhead(): void {
   els.subhead.innerHTML = R.subheadHtml(renderCtx())
 }
 
+function assocSummary(assoc: NoteAssociation | null | undefined): string | null {
+  if (!assoc) return null
+  if (assoc.workspace) return `${assoc.project?.name ?? ''} / ${assoc.workspace.name}`.replace(/^ \/ /, '')
+  if (assoc.project) return assoc.project.name
+  return null
+}
+
+function autoGrow(ta: HTMLTextAreaElement): void {
+  ta.style.height = 'auto'
+  ta.style.height = `${Math.max(44, ta.scrollHeight)}px`
+}
+
 function renderComposer(): void {
-  const assoc = S.composer.association
-  const label = assoc?.workspace ? `${assoc.project?.name ?? ''} / ${assoc.workspace.name}`.replace(/^ \/ /, '') : assoc?.project ? assoc.project.name : null
-  els.composer.innerHTML = R.composerHtml(S.composer.open, { title: S.composer.title, body: S.composer.body }, label)
+  const suggested = S.context?.suggestedAssociation ?? null
+  const assoc = S.composer.open ? S.composer.association : (S.filter === 'none' ? null : suggested)
+  const label = assocSummary(assoc)
+  const suggestedLabel = assocSummary(suggested)
+  els.composer.innerHTML = R.composerHtml(
+    S.composer.open,
+    { title: S.composer.title, body: S.composer.body, color: S.composer.color },
+    label,
+    suggestedLabel
+  )
   if (S.composer.open) {
     const body = els.composer.querySelector<HTMLTextAreaElement>('textarea.pi-body')
     if (body) {
       body.value = S.composer.body
+      autoGrow(body)
       body.focus()
       body.setSelectionRange(body.value.length, body.value.length)
     }
   }
+}
+
+function updateComposerAssocDom(): void {
+  const slot = els.composer.querySelector('[data-composer-assoc]')
+  if (!slot) return
+  const html = R.composerAssocHtml(assocSummary(S.composer.association), assocSummary(S.context?.suggestedAssociation))
+  const tmp = document.createElement('div')
+  tmp.innerHTML = html
+  if (tmp.firstElementChild) slot.replaceWith(tmp.firstElementChild)
 }
 
 function renderBoard(): void {
@@ -254,19 +293,27 @@ function dismissDialogs(): void {
 function editorHtml(n: Note): string {
   const archived = n.state === 'archived'
   const trashed = n.state === 'trashed'
-  return `<div class="pi-dlg-head"><h2>${icon('edit', 15)} Edit note</h2><button class="pi-iconbtn" data-act="dlg-close" aria-label="Close">${icon('close', 15)}</button></div>
+  return `${n.color !== 'default' ? `<div class="pi-dlg-accent" data-color="${R.esc(n.color)}"></div>` : ''}
+  <div class="pi-dlg-head"><h2>${icon('edit', 15)} Edit note</h2><button class="pi-iconbtn" data-act="dlg-close" aria-label="Close">${icon('close', 15)}</button></div>
   <div class="pi-dlg-body">
     <input class="pi-title" data-field="title" placeholder="Title" aria-label="Note title" value="${R.esc(n.title)}">
     <textarea class="pi-body" data-field="body" placeholder="Take a note..." aria-label="Note body">${R.esc(n.body)}</textarea>
-    <div style="margin-top:10px">${R.swatchesHtml(n.color, n.id)}</div>
-    <div class="pi-field" style="margin-top:10px">
-      <label>Project / worktree</label>
-      ${R.chipHtml(n.association, resolveAssoc(n)) || '<span class="pi-hint">No project</span>'}
-      <div style="margin-top:6px"><button class="pi-btn" data-act="assoc" data-id="${R.esc(n.id)}">Change…</button></div>
+    <div class="pi-meta-box">
+      <div class="pi-meta-row">
+        <span class="pi-meta-label">Color</span>
+        ${R.swatchesHtml(n.color, n.id)}
+      </div>
+      <div class="pi-meta-row">
+        <span class="pi-meta-label">Project / worktree</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${R.chipHtml(n.association, resolveAssoc(n)) || '<span class="pi-hint" style="margin:0">No project</span>'}
+          <button class="pi-btn secondary" data-act="assoc" data-id="${R.esc(n.id)}" style="padding:3px 9px;font-size:11.5px">Change…</button>
+        </div>
+      </div>
     </div>
   </div>
   <div class="pi-dlg-foot">
-    <button class="pi-btn" data-act="send" data-id="${R.esc(n.id)}">${icon('send', 14)} Send to agent</button>
+    <button class="pi-btn secondary" data-act="send" data-id="${R.esc(n.id)}">${icon('send', 13)} Send to agent</button>
     <span class="spacer"></span>
     ${trashed ? `<button class="pi-btn" data-act="restore" data-id="${R.esc(n.id)}">Restore</button><button class="pi-btn danger" data-act="destroy" data-id="${R.esc(n.id)}">Delete forever</button>` : archived ? `<button class="pi-btn" data-act="unarchive" data-id="${R.esc(n.id)}">Unarchive</button>` : `<button class="pi-btn" data-act="archive" data-id="${R.esc(n.id)}">Archive</button>`}
     <button class="pi-btn danger" data-act="delete" data-id="${R.esc(n.id)}">Delete</button>
@@ -288,9 +335,26 @@ function renderEditor(): void {
   const body = dlg.querySelector<HTMLTextAreaElement>('textarea.pi-body')
   if (title && focused !== title) title.value = n.title
   if (body && focused !== body) body.value = n.body
+  dlg.querySelectorAll<HTMLElement>('.pi-swatch').forEach((sw) => {
+    sw.setAttribute('aria-checked', String(sw.dataset.color === n.color))
+  })
+  const inner = dlg.querySelector('.pi-dlg-inner')
+  const existingAccent = dlg.querySelector<HTMLElement>('.pi-dlg-accent')
+  if (n.color === 'default') {
+    existingAccent?.remove()
+  } else if (existingAccent) {
+    existingAccent.dataset.color = n.color
+  } else if (inner) {
+    const accent = document.createElement('div')
+    accent.className = 'pi-dlg-accent'
+    accent.dataset.color = n.color
+    inner.prepend(accent)
+  }
 }
 
-function assocDialogHtml(n: Note, projectId: string, workspaceId: string): string {
+const COMPOSER_ASSOC_ID = '__composer__'
+
+function assocDialogHtml(targetId: string, projectId: string, workspaceId: string): string {
   const projects = S.context?.projects ?? []
   const workspaces = S.context?.workspaces ?? []
   const projectOptions = [`<option value="">No project</option>`].concat(
@@ -307,18 +371,26 @@ function assocDialogHtml(n: Note, projectId: string, workspaceId: string): strin
   </div>
   <div class="pi-dlg-foot"><span class="spacer"></span>
     <button class="pi-btn" data-act="dlg-close">Cancel</button>
-    <button class="pi-btn primary" data-act="assoc-save" data-id="${R.esc(n.id)}">Save</button>
+    <button class="pi-btn primary" data-act="assoc-save" data-id="${R.esc(targetId)}">Save</button>
   </div>`
 }
 
-function renderAssoc(): void {
-  const n = S.assocId ? note(S.assocId) : undefined
-  if (!n) return
-  const projectId = n.association?.project?.id && (S.context?.projects ?? []).some((p) => p.id === n.association?.project?.id)
-    ? n.association!.project!.id
-    : (n.association?.project?.remote && (S.context?.projects ?? []).find((p) => p.remote === n.association?.project?.remote)?.id) ?? ''
-  const workspaceId = n.association?.workspace?.id ?? ''
-  openDialog(assocDialogHtml(n, projectId, workspaceId))
+function renderAssoc(overrideProjectId?: string): void {
+  if (!S.assocId) return
+  const assoc =
+    S.assocId === COMPOSER_ASSOC_ID
+      ? S.composer.association
+      : note(S.assocId)?.association
+  if (S.assocId !== COMPOSER_ASSOC_ID && !note(S.assocId)) return
+  const projects = S.context?.projects ?? []
+  const projectId =
+    overrideProjectId !== undefined
+      ? overrideProjectId
+      : assoc?.project?.id && projects.some((p) => p.id === assoc?.project?.id)
+        ? assoc.project.id
+        : (assoc?.project?.remote && projects.find((p) => p.remote === assoc?.project?.remote)?.id) ?? ''
+  const workspaceId = overrideProjectId !== undefined ? '' : (assoc?.workspace?.id ?? '')
+  openDialog(assocDialogHtml(S.assocId, projectId, workspaceId))
 }
 
 // ------------------------------------------------------------------ send dialog
@@ -382,41 +454,52 @@ function sendDialogHtml(): string {
   const stateBadge = (a: AgentInfo) =>
     `<span class="pi-badge ${a.state === 'working' ? 'working' : a.state === 'blocked' ? 'blocked' : 'ok'}">${a.state}</span>`
   const agentRows = s.agents.length
-    ? s.agents.map((a) => `<div class="pi-radio-row${s.mode === 'existing' && s.terminalId === a.terminalId ? ' selected' : ''}" data-send="pick-agent" data-terminal="${R.esc(a.terminalId ?? '')}" role="radio" aria-checked="${s.mode === 'existing' && s.terminalId === a.terminalId}" tabindex="0">
+    ? s.agents.map((a) => `<div class="pi-radio-row${s.mode === 'existing' && s.terminalId === a.terminalId ? ' selected' : ''}" data-act="send-pick-agent" data-terminal="${R.esc(a.terminalId ?? '')}" role="radio" aria-checked="${s.mode === 'existing' && s.terminalId === a.terminalId}" tabindex="0">
         ${icon('bot', 15)}
         <div class="pi-radio-main"><div class="pi-radio-title">${R.esc(a.title ?? a.agent ?? 'Agent')}${a.task?.title ? ` — ${R.esc(a.task.title)}` : ''}</div>
         <div class="pi-radio-sub">${R.esc(a.agent ?? 'unknown agent')}${a.sessionId ? ' · session' : ''}</div></div>
         ${stateBadge(a)}
       </div>`).join('')
-    : '<p class="pi-hint">No agent is running in this worktree.</p>'
+    : `<div class="pi-mode-empty"><span>No agent is running in this worktree.</span><button type="button" class="pi-btn secondary" data-act="send-mode" data-mode="new" style="padding:3px 9px;font-size:11.5px">Start new</button></div>`
   const sessionRows = s.sessions.length
     ? `<select data-send="session" aria-label="Session to resume">${s.sessions.map((x) => `<option value="${R.esc(x.sessionId)}"${x.sessionId === s.sessionId ? ' selected' : ''}>${R.esc(x.title || x.sessionId.slice(0, 8))} — ${R.esc(x.agent)}${x.running ? ' (running)' : ''}</option>`).join('')}</select>`
-    : '<p class="pi-hint">No recent sessions.</p>'
-  return `<div class="pi-dlg-head"><h2>${icon('send', 15)} Send to agent</h2><button class="pi-iconbtn" data-act="dlg-close" aria-label="Close">${icon('close', 15)}</button></div>
+    : '<div class="pi-mode-empty"><span>No recent sessions in this worktree.</span></div>'
+  const modePanel =
+    s.mode === 'existing'
+      ? agentRows
+      : s.mode === 'new'
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><select data-send="agent" style="flex:1;min-width:140px">${agentOptions}<option value="__custom__"${s.agent === '__custom__' ? ' selected' : ''}>Custom…</option></select>${s.agent === '__custom__' ? `<input type="text" data-send="custom-agent" placeholder="agent id, e.g. my-agent" value="${R.esc(s.customAgent)}" style="flex:1;min-width:140px">` : ''}</div>`
+        : sessionRows
+  return `${n.color !== 'default' ? `<div class="pi-dlg-accent" data-color="${R.esc(n.color)}"></div>` : ''}
+  <div class="pi-dlg-head"><h2>${icon('send', 15)} Send to agent</h2><button class="pi-iconbtn" data-act="dlg-close" aria-label="Close">${icon('close', 15)}</button></div>
   <div class="pi-dlg-body">
-    <div class="pi-note-preview" data-color="${R.esc(n.color)}" style="--note-bg:${n.color === 'default' ? 'var(--orca-muted)' : 'var(--note-bg)'}">${n.title ? `<strong>${R.esc(n.title)}</strong>\n` : ''}${R.esc(n.body)}</div>
-    <div class="pi-field"><label>Destination project</label><select data-send="project">${projectOptions}</select></div>
-    <div class="pi-field"><label>Worktree</label>
-      <select data-send="workspace" ${s.newWorktree ? 'disabled' : ''}>${wsOptions}</select>
-      <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:400;color:var(--orca-foreground)">
-        <input type="checkbox" data-send="newworktree" ${s.newWorktree ? 'checked' : ''}> Create a new worktree in this project
+    <div class="pi-note-preview" data-color="${R.esc(n.color)}">${n.title ? `<div class="pi-note-preview-title">${R.esc(n.title)}</div>` : ''}${n.body ? `<div class="pi-note-preview-body">${R.esc(n.body)}</div>` : ''}</div>
+    <div class="pi-field-grid">
+      <div class="pi-field"><label>Project</label><select data-send="project">${projectOptions}</select></div>
+      <div class="pi-field"><label>Worktree</label><select data-send="workspace" ${s.newWorktree ? 'disabled' : ''}>${wsOptions}</select></div>
+    </div>
+    <div class="pi-field">
+      <label class="pi-toggle-row">
+        <input type="checkbox" data-send="newworktree" ${s.newWorktree ? 'checked' : ''}>
+        <span>Create a new worktree in this project</span>
       </label>
-      ${s.newWorktree ? `<input type="text" data-send="worktree-name" placeholder="Worktree name (optional)" value="${R.esc(s.worktreeName)}" style="margin-top:6px">` : ''}
+      ${s.newWorktree ? `<input type="text" data-send="worktree-name" placeholder="Worktree name (optional)" value="${R.esc(s.worktreeName)}" style="margin-top:8px">` : ''}
     </div>
-    <div class="pi-field"><label>Agent</label>
-      <div class="pi-radio-row${s.mode === 'existing' ? ' selected' : ''}" data-send="mode" data-mode="existing" role="radio" tabindex="0">${icon('bot', 15)}<div class="pi-radio-main"><div class="pi-radio-title">Existing agent in this worktree</div></div></div>
-      ${agentRows}
-      <div class="pi-radio-row${s.mode === 'new' ? ' selected' : ''}" data-send="mode" data-mode="new" role="radio" tabindex="0" style="margin-top:4px">${icon('plus', 15)}<div class="pi-radio-main"><div class="pi-radio-title">Start a new agent here</div></div></div>
-      ${s.mode === 'new' ? `<div style="display:flex;gap:6px;margin:4px 0 0 23px"><select data-send="agent">${agentOptions}<option value="__custom__"${s.agent === '__custom__' ? ' selected' : ''}>Custom…</option></select>${s.agent === '__custom__' ? `<input type="text" data-send="custom-agent" placeholder="agent id, e.g. my-agent" value="${R.esc(s.customAgent)}">` : ''}</div>` : ''}
-      <div class="pi-radio-row${s.mode === 'resume' ? ' selected' : ''}" data-send="mode" data-mode="resume" role="radio" tabindex="0" style="margin-top:4px">${icon('refresh', 15)}<div class="pi-radio-main"><div class="pi-radio-title">Resume a previous session</div></div></div>
-      ${s.mode === 'resume' ? `<div style="margin:4px 0 0 23px">${sessionRows}</div>` : ''}
+    <div class="pi-field">
+      <div class="pi-field-label">Agent</div>
+      <div class="pi-mode-tabs" role="radiogroup" aria-label="Agent dispatch mode">
+        <button type="button" class="pi-mode-tab${s.mode === 'existing' ? ' selected' : ''}" data-act="send-mode" data-mode="existing" role="radio" aria-checked="${s.mode === 'existing'}">${icon('bot', 13)} Existing${s.agents.length ? ` (${s.agents.length})` : ''}</button>
+        <button type="button" class="pi-mode-tab${s.mode === 'new' ? ' selected' : ''}" data-act="send-mode" data-mode="new" role="radio" aria-checked="${s.mode === 'new'}">${icon('plus', 13)} New agent</button>
+        <button type="button" class="pi-mode-tab${s.mode === 'resume' ? ' selected' : ''}" data-act="send-mode" data-mode="resume" role="radio" aria-checked="${s.mode === 'resume'}">${icon('refresh', 13)} Resume</button>
+      </div>
+      <div class="pi-mode-panel">${modePanel}</div>
     </div>
-    <div class="pi-field"><label>Prompt sent to the agent</label><textarea class="pi-body" data-send="prompt" rows="5" style="background:var(--orca-background);border:1px solid var(--orca-border);border-radius:8px;padding:8px 10px;width:100%">${R.esc(s.prompt)}</textarea></div>
+    <div class="pi-field"><label>Prompt sent to the agent</label><textarea class="pi-body" data-send="prompt" rows="4">${R.esc(s.prompt)}</textarea></div>
     ${s.error ? `<p class="pi-error-text">${R.esc(s.error)}</p>` : ''}
   </div>
   <div class="pi-dlg-foot"><span class="spacer"></span>
     <button class="pi-btn" data-act="dlg-close">Cancel</button>
-    <button class="pi-btn primary" data-act="send-run" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Sending…' : 'Send'}</button>
+    <button class="pi-btn primary" data-act="send-run" ${s.busy ? 'disabled' : ''}>${s.busy ? 'Sending…' : `${icon('send', 13)} Send`}</button>
   </div>`
 }
 
@@ -620,6 +703,7 @@ function upsertLocal(n: Note): void {
   const i = S.notes.findIndex((x) => x.id === n.id)
   if (i === -1) S.notes.push(n)
   else S.notes[i] = n
+  renderSubhead()
   renderBoard()
   renderEditor()
 }
@@ -632,7 +716,11 @@ async function openComposer(): Promise<void> {
   if (S.composer.open) return
   const ctx = await req('context.get').catch(() => null)
   if (ctx) S.context = ctx
-  S.composer = { open: true, title: '', body: '', noteId: null, association: ctx?.suggestedAssociation ?? { project: null, workspace: null }, createdHere: false }
+  const defaultAssoc =
+    S.filter === 'none'
+      ? { project: null, workspace: null }
+      : (ctx?.suggestedAssociation ?? { project: null, workspace: null })
+  S.composer = { open: true, title: '', body: '', color: 'default', noteId: null, association: defaultAssoc, createdHere: false }
   renderComposer()
 }
 
@@ -647,14 +735,14 @@ async function saveDraft(): Promise<void> {
   if (!c.open) return
   if (!c.noteId) {
     if (isEmptyNote(c.title, c.body)) return
-    const res = await req('note.create', { title: c.title, body: c.body, association: c.association })
+    const res = await req('note.create', { title: c.title, body: c.body, color: c.color, association: c.association })
     if (res?.note) {
       c.noteId = res.note.id
       c.createdHere = true
       upsertLocal(res.note)
     }
   } else {
-    const res = await req('note.update', { id: c.noteId, patch: { title: c.title, body: c.body } })
+    const res = await req('note.update', { id: c.noteId, patch: { title: c.title, body: c.body, color: c.color } })
     if (res?.note) upsertLocal(res.note)
   }
 }
@@ -671,7 +759,7 @@ async function closeComposer(): Promise<void> {
     await req('note.delete', { id: c.noteId }).catch(() => null)
     toast('Empty note discarded', 'ok', { label: 'Undo', run: () => void req('note.restore', { id: c.noteId! }) })
   }
-  S.composer = { open: false, title: '', body: '', noteId: null, association: null, createdHere: false }
+  S.composer = { open: false, title: '', body: '', color: 'default', noteId: null, association: null, createdHere: false }
   renderComposer()
 }
 
@@ -778,7 +866,27 @@ function bindEvents(): void {
   document.addEventListener('input', (e) => {
     const target = e.target as HTMLElement
     if (target.matches('[data-act="search"]')) {
-      S.query = (target as HTMLInputElement).value
+      const next = (target as HTMLInputElement).value
+      const hadQuery = S.query !== ''
+      S.query = next
+      if (hadQuery !== (next !== '')) {
+        const label = target.closest('.pi-search')
+        if (label) {
+          const existing = label.querySelector('.pi-search-clear')
+          if (next && !existing) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'pi-search-clear'
+            btn.dataset.act = 'search-clear'
+            btn.title = 'Clear search'
+            btn.setAttribute('aria-label', 'Clear search')
+            btn.innerHTML = icon('close', 12)
+            label.append(btn)
+          } else if (!next && existing) {
+            existing.remove()
+          }
+        }
+      }
       renderBoard()
       return
     }
@@ -787,7 +895,9 @@ function bindEvents(): void {
       return
     }
     if (target.matches('[data-composer] [data-field="body"]')) {
-      composerInput('body', (target as HTMLTextAreaElement).value)
+      const ta = target as HTMLTextAreaElement
+      autoGrow(ta)
+      composerInput('body', ta.value)
       return
     }
     if (target.matches('dialog [data-field="title"]')) {
@@ -806,8 +916,7 @@ function bindEvents(): void {
       return
     }
     if (target.matches('[data-assoc="project"]')) {
-      const n = S.assocId ? note(S.assocId) : undefined
-      if (n) renderAssoc()
+      if (S.assocId) renderAssoc((target as HTMLSelectElement).value)
     }
   })
 
@@ -886,8 +995,63 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
     case 'composer-done':
       await closeComposer()
       break
+    case 'composer-color': {
+      const next = (el.dataset.color ?? 'default') as NoteColorId
+      S.composer.color = next
+      const comp = els.composer.querySelector<HTMLElement>('[data-composer]')
+      if (comp) {
+        comp.dataset.color = next
+        comp.querySelectorAll<HTMLElement>('[data-act="composer-color"]').forEach((dot) => {
+          dot.setAttribute('aria-checked', String(dot.dataset.color === next))
+        })
+      }
+      if (S.composer.noteId) {
+        const res = await req('note.update', { id: S.composer.noteId, patch: { color: next } })
+        if (res?.note) upsertLocal(res.note)
+      }
+      break
+    }
+    case 'composer-assoc-clear': {
+      S.composer.association = { project: null, workspace: null }
+      updateComposerAssocDom()
+      if (S.composer.noteId) {
+        const res = await req('note.update', { id: S.composer.noteId, patch: { association: S.composer.association } })
+        if (res?.note) upsertLocal(res.note)
+      }
+      break
+    }
+    case 'composer-assoc-pick': {
+      const ctx = await req('context.get').catch(() => null)
+      if (ctx) S.context = ctx
+      S.assocId = COMPOSER_ASSOC_ID
+      renderAssoc()
+      break
+    }
     case 'search':
       break
+    case 'search-clear': {
+      S.query = ''
+      renderHeader()
+      renderBoard()
+      els.header.querySelector<HTMLInputElement>('[data-act="search"]')?.focus()
+      break
+    }
+    case 'send-mode': {
+      if (!S.send) break
+      const mode = el.dataset.mode as SendState['mode']
+      if (mode === 'existing' || mode === 'new' || mode === 'resume') {
+        S.send.mode = mode
+        renderSend()
+      }
+      break
+    }
+    case 'send-pick-agent': {
+      if (!S.send) break
+      S.send.mode = 'existing'
+      S.send.terminalId = el.dataset.terminal || null
+      renderSend()
+      break
+    }
     case 'view':
       S.viewMode = el.dataset.view as ViewMode
       await orca.storage.set(STORAGE_KEYS.view, S.viewMode).catch(() => {})
@@ -898,6 +1062,7 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       S.filter = el.dataset.filter as BoardFilter
       await orca.storage.set(STORAGE_KEYS.filter, S.filter).catch(() => {})
       renderSubhead()
+      if (!S.composer.open) renderComposer()
       renderBoard()
       break
     case 'layout': {
@@ -985,8 +1150,6 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       renderAssoc()
       break
     case 'assoc-save': {
-      const n = note(id)
-      if (!n) break
       const projectSel = els.dlgZone.querySelector<HTMLSelectElement>('[data-assoc="project"]')
       const wsSel = els.dlgZone.querySelector<HTMLSelectElement>('[data-assoc="workspace"]')
       const projects = S.context?.projects ?? []
@@ -999,16 +1162,31 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
         project: project ? { id: project.id, name: project.name, path: project.path, remote: project.remote ?? null, hostId: project.hostId } : null,
         workspace: workspace ? { id: workspace.id, name: workspace.name, branch: workspace.branch, path: workspace.path, hostId: workspace.hostId, projectId: workspace.projectId ?? null } : null
       }
+      if (id === COMPOSER_ASSOC_ID) {
+        S.composer.association = association
+        S.assocId = null
+        closeDialogs()
+        updateComposerAssocDom()
+        if (S.composer.noteId) {
+          const res = await req('note.update', { id: S.composer.noteId, patch: { association } })
+          if (res?.note) upsertLocal(res.note)
+        }
+        break
+      }
+      const n = note(id)
+      if (!n) break
       const res = await req('note.update', { id, patch: { association } })
       if (res?.note) upsertLocal(res.note)
       S.assocId = null
-      renderEditor()
+      if (S.editorId) renderEditor()
+      else closeDialogs()
       break
     }
     case 'dlg-close':
       if (S.assocId) {
         S.assocId = null
-        renderEditor()
+        if (S.editorId) renderEditor()
+        else closeDialogs()
       } else {
         dismissDialogs()
       }
@@ -1049,6 +1227,7 @@ async function reloadNotes(): Promise<void> {
     S.rev = res.rev
     S.storage = res.storage
     renderHeader()
+    renderSubhead()
     renderBoard()
     renderEditor()
   }
@@ -1067,7 +1246,7 @@ async function boot(view: View): Promise<void> {
     viewMode: 'notes',
     query: '',
     layout: 'cards',
-    composer: { open: false, title: '', body: '', noteId: null, association: null, createdHere: false },
+    composer: { open: false, title: '', body: '', color: 'default', noteId: null, association: null, createdHere: false },
     editorId: null,
     send: null,
     assocId: null,
@@ -1118,6 +1297,7 @@ async function boot(view: View): Promise<void> {
       S.rev = payload.rev
       if (payload.storage) S.storage = payload.storage
       renderHeader()
+      renderSubhead()
       renderBoard()
       renderEditor()
     } else {
@@ -1129,6 +1309,7 @@ async function boot(view: View): Promise<void> {
     if (payload?.context) {
       S.context = payload.context
       renderSubhead()
+      if (!S.composer.open) renderComposer()
     }
   })
   orca.plugin.on('postit.newNote', () => void openComposer())
@@ -1147,6 +1328,7 @@ async function boot(view: View): Promise<void> {
       if (ctx) {
         S.context = ctx
         renderSubhead()
+        if (!S.composer.open) renderComposer()
       }
     }).catch(() => {})
   })
@@ -1157,6 +1339,7 @@ async function boot(view: View): Promise<void> {
     if (ctx) {
       S.context = ctx
       renderSubhead()
+      if (!S.composer.open) renderComposer()
     }
   })()])
   const pending = await req('ui.consumeNewNote').catch(() => null)

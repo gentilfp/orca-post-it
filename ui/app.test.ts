@@ -217,6 +217,26 @@ describe('panel UI in jsdom', () => {
     assert.ok($('.note'), 'note card rendered on the board')
   })
 
+  test('composer can clear the current project association to create a global note', async () => {
+    await resetBoard()
+    const { worker, dom } = C!
+    click($('[data-act="new-note"]')!)
+    await sleep(30)
+    const clearBtn = $('[data-act="composer-assoc-clear"]')
+    assert.ok(clearBtn, 'clear project button rendered in composer')
+    click(clearBtn!)
+    await sleep(20)
+    assert.ok($('[data-act="composer-assoc-pick"]'), 'project picker button rendered after clearing')
+    const body = $('[data-composer] textarea.pi-body') as any
+    input(body, 'global note')
+    await sleep(500)
+    const create = worker.requests.find((r) => r.name === 'note.create')
+    assert.ok(create, 'note.create was requested')
+    assert.deepEqual((create!.input as any).association, { project: null, workspace: null })
+    click(dom.window.document.body)
+    await sleep(30)
+  })
+
   test('empty composer draft is discarded, no note created', async () => {
     await resetBoard()
     const { worker } = C!

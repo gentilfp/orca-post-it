@@ -96,12 +96,33 @@ export function gitRemote(projectPath: string): string | null {
   return remote
 }
 
+function resolveOrcaBin(): string {
+  if (process.platform === 'darwin' && fs.existsSync('/Applications/Orca.app/Contents/Resources/bin/orca')) {
+    return '/Applications/Orca.app/Contents/Resources/bin/orca'
+  }
+  return 'orca'
+}
+
 function runCli(args: string[], timeoutMs = 20000): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile('orca', args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) resolve({ ok: false, stdout: String(stdout), stderr: String(stderr) || error.message })
-      else resolve({ ok: true, stdout: String(stdout), stderr: String(stderr) })
-    })
+    const run = (bin: string, allowFallback: boolean) => {
+      execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+        if (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (allowFallback && code === 'ENOENT') {
+            const fallback = resolveOrcaBin()
+            if (fallback !== bin) {
+              run(fallback, false)
+              return
+            }
+          }
+          resolve({ ok: false, stdout: String(stdout), stderr: String(stderr) || error.message })
+        } else {
+          resolve({ ok: true, stdout: String(stdout), stderr: String(stderr) })
+        }
+      })
+    }
+    run('orca', true)
   })
 }
 
@@ -452,7 +473,7 @@ export async function openBoard(host: Host, boardFile: string, pluginKey: string
   }
   if (workspace) {
     try {
-      // editor.open alone adds the tab to the current window; workspace.open would steal focus.
+      await host.call('workspace.open', { workspaceId: workspace.id })
       await host.call('editor.open', { workspaceId: workspace.id, path: path.relative(real(workspace.path), boardReal) })
       return { opened: true }
     } catch (error) {
