@@ -411,8 +411,9 @@ export async function dispatch(
     if (input.mode === 'existing-agent') {
       if (input.orcaSessionId) {
         const subject = note.title.trim() || prompt.trim().split('\n')[0].slice(0, 80) || 'Post-it note'
+        const body = `${prompt}\n\n(Sent from the user's Post-it sidebar — reply directly in this chat; do not call orca orchestration reply.)`
         const sent = await runCli(
-          ['orchestration', 'send', '--from', 'post-it', '--to', `orca_session_id:${input.orcaSessionId}`, '--type', 'handoff', '--subject', subject, '--body', prompt, '--json'],
+          ['orchestration', 'send', '--from', 'post-it', '--to', `orca_session_id:${input.orcaSessionId}`, '--type', 'status', '--subject', subject, '--body', body, '--json'],
           20000
         )
         const parsed = parseJson(sent.stdout)
