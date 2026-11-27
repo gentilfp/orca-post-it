@@ -26,7 +26,7 @@ export function linkify(text: string): string {
 }
 
 export interface RenderCtx {
-  view: 'panel' | 'board'
+  view: 'panel'
   viewMode: 'notes' | 'archive' | 'trash'
   filter: BoardFilter
   query: string
@@ -117,7 +117,6 @@ export function headerHtml(ctx: RenderCtx): string {
       <button class="pi-iconbtn${warn ? ' pi-storage-warn' : ''}" data-act="storage" title="${warn ? `Notes folder problem: ${esc(ctx.storage?.error ?? '')}` : 'Notes folder'}" aria-label="Notes folder and storage settings">${icon(warn ? 'warning' : 'folder', 15)}</button>
       <button class="pi-iconbtn" data-act="refresh" title="Refresh from disk" aria-label="Refresh notes from disk">${icon('refresh', 15)}</button>
       <span class="pi-header-sep" aria-hidden="true"></span>
-      ${ctx.view === 'panel' ? `<button class="pi-iconbtn" data-act="expand-board" title="Open expanded board" aria-label="Open expanded board">${icon('expand', 15)}</button>` : ''}
       <button class="pi-iconbtn" data-act="layout" title="${ctx.layout === 'cards' ? 'Switch to list layout' : 'Switch to card layout'}" aria-label="Toggle layout">${icon(ctx.layout === 'cards' ? 'list' : 'grid', 15)}</button>
     </div>
   </header>`

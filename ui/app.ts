@@ -1,6 +1,5 @@
-// Post-it UI. One app, two homes: the right-sidebar panel (view "panel") and the expanded
-// board in Orca's main editor area (view "board"). Every read/write goes through the worker;
-// both views stay in sync through plugin events and the shared storage rev key.
+// Post-it UI in Orca's right-sidebar panel. Every read/write goes through the worker;
+// state stays in sync through plugin events and the shared storage rev key.
 
 import type { OrcaFrameApi } from 'orca/frame'
 import type { PluginRequestInput, PluginRequestOutput, PluginRequests } from 'orca'
@@ -30,7 +29,7 @@ import { icon } from './icons'
 import * as R from './render'
 import { css } from './styles'
 
-type View = 'panel' | 'board'
+type View = 'panel'
 type ViewMode = 'notes' | 'archive' | 'trash'
 
 interface ComposerState {
@@ -1077,11 +1076,6 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       await reloadNotes()
       toast('Refreshed from disk')
       break
-    case 'expand-board': {
-      const res = await req('board.open')
-      if (res && !res.opened) toast(res.message ?? 'Could not open the board', 'error')
-      break
-    }
     case 'storage':
       S.storageDlg = true
       renderStorage()

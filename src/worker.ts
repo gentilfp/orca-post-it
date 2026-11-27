@@ -17,14 +17,12 @@ import {
   discoverPluginKey,
   listAgents,
   listSessions,
-  openBoard,
   openPanel,
   pluginRootDir,
   resolveProjectId,
   resolveWorkspaceId,
   suggestDestination,
-  suggestedAssociation,
-  BOARD_FILE_NAME
+  suggestedAssociation
 } from './orca'
 import { NoteStore } from './store'
 import { STORAGE_KEYS } from './protocol'
@@ -100,10 +98,6 @@ export default function activate(orca: OrcaWorkerApi): void {
       machineIdValue = 'unknown'
     }
     return machineIdValue
-  }
-
-  function boardFile(): string {
-    return path.join(activeStore?.dir ?? defaultRoot().notes, BOARD_FILE_NAME)
   }
 
   async function currentDir(): Promise<{ dir: string; createIfMissing: boolean }> {
@@ -305,11 +299,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  handle('board.open', async () => {
-    await requireStore()
-    return openBoard(host, boardFile(), pluginKey, log)
-  })
-
   handle('storage.status', async () => {
     await requireStore().catch(() => null)
     return { state: storageState() }
@@ -396,12 +385,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.panels.post('postit.newNote', {})
     const result = await openPanel(host, pluginKey)
     return result.message ?? 'New note ready in Post-it.'
-  })
-
-  orca.commands.register('postit.openBoard', async () => {
-    await requireStore()
-    const result = await openBoard(host, boardFile(), pluginKey, log)
-    return result.message ?? (result.opened ? 'Opened the Post-it board.' : 'Could not open the board.')
   })
 
   // ------------------------------------------------------------------ lifecycle

@@ -18,8 +18,7 @@ import type {
 export const STORAGE_KEYS = {
   rev: 'notes.rev',
   filter: 'ui.filter',
-  view: 'ui.view',
-  boardOpen: 'ui.boardOpen'
+  view: 'ui.view'
 } as const
 
 declare module 'orca' {
@@ -43,8 +42,6 @@ declare module 'orca' {
     /** Destination precedence for a note: its worktree, else its project, else current. */
     'agent.suggest': { input: { noteId: string }; output: { workspaceId: string | null; projectId: string | null; reason: string } }
     'agent.dispatch': { input: DispatchInput; output: DispatchResult }
-    /** Opens the expanded board in Orca's main editor area. */
-    'board.open': { output: { opened: boolean; message?: string } }
     'storage.status': { output: { state: StorageState } }
     'storage.setDir': { input: { dir: string; create?: boolean }; output: { state: StorageState; message?: string } }
     'storage.refresh': { output: { state: StorageState; changed: boolean } }

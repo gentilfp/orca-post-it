@@ -30,7 +30,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .pi-app { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.pi-app[data-view="board"] { --pi-pad-x: 20px; --pi-gap: 12px; }
 .pi-scroll { overflow-y: auto; min-height: 0; flex: 1; overscroll-behavior: contain; }
 
 /* ---------- header ---------- */
@@ -157,7 +156,6 @@ html.dark .pi-brand-mark {
 
 /* ---------- composer ---------- */
 .pi-composer-wrap { padding: 12px var(--pi-pad-x) 4px; flex: none; }
-.pi-app[data-view="board"] .pi-composer-wrap { max-width: 660px; width: 100%; margin: 0 auto; padding-top: 16px; }
 .pi-composer {
   background: var(--note-bg, var(--orca-card));
   color: var(--note-fg, var(--orca-foreground));
@@ -284,9 +282,7 @@ html.dark .pi-brand-mark {
 
 /* ---------- board ---------- */
 .pi-board-slot, .pi-board { padding: 10px var(--pi-pad-x) 28px; }
-.pi-app[data-view="board"] .pi-board-slot { max-width: 1180px; margin: 0 auto; padding-top: 14px; }
-.pi-cols { columns: 230px; column-gap: var(--pi-gap); }
-.pi-app[data-view="panel"] .pi-cols { columns: 190px; }
+.pi-cols { columns: 190px; column-gap: var(--pi-gap); }
 .pi-section-label {
   display: flex; align-items: center; gap: 6px;
   font-size: 10.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase;

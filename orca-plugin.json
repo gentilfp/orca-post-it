@@ -31,22 +31,6 @@
         "ui": "html"
       }
     ],
-    "customEditors": [
-      {
-        "id": "board",
-        "title": "Post-it",
-        "extensions": [".postit"],
-        "entry": "ui/editor.ts",
-        "priority": "default"
-      }
-    ],
-    "newFiles": [
-      {
-        "id": "board",
-        "title": "New Post-it board",
-        "extension": ".postit"
-      }
-    ],
     "commands": [
       {
         "id": "postit.open",
@@ -55,20 +39,12 @@
       {
         "id": "postit.newNote",
         "title": "Post-it: New note"
-      },
-      {
-        "id": "postit.openBoard",
-        "title": "Post-it: Open notes board"
       }
     ],
     "keybindings": [
       {
         "command": "postit.newNote",
         "key": "Mod+Alt+N"
-      },
-      {
-        "command": "postit.openBoard",
-        "key": "Mod+Alt+B"
       }
     ],
     "events": [
@@ -97,7 +73,7 @@
       {
         "key": "layout",
         "title": "Board layout",
-        "description": "How notes are drawn in the sidebar and the expanded board.",
+        "description": "How notes are drawn in the sidebar.",
         "type": "string",
         "enum": ["cards", "list"],
         "enumLabels": ["Cards", "List"],

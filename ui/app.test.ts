@@ -112,7 +112,6 @@ function makeWorker(): FakeWorker {
   })
   worker.handlers['agent.suggest'] = () => ({ workspaceId: 'ws-1', projectId: 'p1', reason: 'current worktree' })
   worker.handlers['agent.dispatch'] = (input: any) => ({ ok: true, terminalId: 't1', summary: `Sent (${input.mode})` })
-  worker.handlers['board.open'] = () => ({ opened: true })
   worker.handlers['storage.status'] = () => ({ state: { status: 'ok', dir: '/tmp/x', conflicts: 0 } })
   worker.handlers['storage.setDir'] = () => ({ state: { status: 'ok', dir: '/tmp/x', conflicts: 0 } })
   worker.handlers['storage.refresh'] = () => ({ state: { status: 'ok', dir: '/tmp/x', conflicts: 0 }, changed: false })

@@ -361,9 +361,7 @@ export async function dispatch(host: Host, note: Note, input: DispatchInput, wor
   }
 }
 
-// ------------------------------------------------------------------ board / panel opening
-
-export const BOARD_FILE_NAME = 'post-it.board.postit'
+// ------------------------------------------------------------------ panel opening
 
 /** Absolute path of the plugin folder, derived from this module's own location. */
 export function pluginRootDir(): string {
@@ -417,90 +415,6 @@ export function discoverPluginKey(rootDir: string): string {
     }
   }
   return `local.${id}`
-}
-
-function isPrefixPath(prefix: string, target: string): boolean {
-  const a = path.resolve(prefix)
-  const b = path.resolve(target)
-  return a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep)
-}
-
-function real(p: string): string {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return path.resolve(p)
-  }
-}
-
-/**
- * Opens the expanded board in Orca's main editor area. The board is a real `.postit` file in
- * the notes folder, opened through a workspace that contains it; when none does, the folder is
- * registered with Orca (`orca repo add --kind folder`) and, as a last resort, the CLI's
- * `plugin open --editor` is used, which does the same.
- */
-export async function openBoard(host: Host, boardFile: string, pluginKey: string, log: (m: string) => void): Promise<{ opened: boolean; message?: string }> {
-  try {
-    fs.mkdirSync(path.dirname(boardFile), { recursive: true })
-    if (!fs.existsSync(boardFile)) {
-      atomicWriteLocal(boardFile, `${JSON.stringify({ app: 'post-it', board: true }, null, 1)}\n`)
-    }
-  } catch (error) {
-    return { opened: false, message: `Could not prepare the board file: ${(error as Error).message}` }
-  }
-  const boardReal = real(boardFile)
-  const findWorkspace = async (): Promise<WorkspaceInfo | null> => {
-    const workspaces = await listWorkspaces(host)
-    const local = workspaces.filter((w) => (!w.hostId || w.hostId === 'local') && w.path && isPrefixPath(real(w.path), boardReal))
-    local.sort((a, b) => real(b.path).length - real(a.path).length)
-    return local[0] ?? null
-  }
-  let workspace = await findWorkspace()
-  if (!workspace) {
-    const dir = path.dirname(boardFile)
-    const added = await runCli(['repo', 'add', '--path', dir, '--kind', 'folder', '--json'])
-    if (!added.ok) log(`post-it: repo add failed: ${added.stderr}`)
-    await new Promise((r) => setTimeout(r, 800))
-    workspace = await findWorkspace()
-    if (workspace?.projectId) {
-      // Keep the helper folder project out of the sidebar (its workspace still works).
-      try {
-        await host.call('project.setHidden', { projectId: workspace.projectId, hidden: true })
-      } catch {
-        /* best-effort */
-      }
-    }
-  }
-  if (workspace) {
-    try {
-      await host.call('workspace.open', { workspaceId: workspace.id })
-      await host.call('editor.open', { workspaceId: workspace.id, path: path.relative(real(workspace.path), boardReal) })
-      return { opened: true }
-    } catch (error) {
-      return { opened: false, message: `Could not open the board tab: ${(error as Error).message}` }
-    }
-  }
-  const viaCli = await runCli(['plugin', 'open', pluginKey, '--editor', boardFile])
-  if (viaCli.ok) {
-    // Hide the helper folder project the CLI just registered, so the sidebar stays clean.
-    try {
-      const ws = await findWorkspace()
-      if (ws?.projectId) await host.call('project.setHidden', { projectId: ws.projectId, hidden: true })
-    } catch {
-      /* best-effort */
-    }
-    return { opened: true }
-  }
-  return {
-    opened: false,
-    message: `No Orca workspace contains ${path.dirname(boardFile)}. Run: orca plugin open ${pluginKey} --editor ${boardFile}`
-  }
-}
-
-function atomicWriteLocal(file: string, data: string): void {
-  const tmp = `${file}.tmp-${Math.random().toString(16).slice(2)}`
-  fs.writeFileSync(tmp, data, 'utf8')
-  fs.renameSync(tmp, file)
 }
 
 /** Opens the Post-it panel in Orca's right sidebar. */
