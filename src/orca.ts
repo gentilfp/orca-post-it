@@ -11,6 +11,7 @@ import type {
   ContextInfo,
   DispatchInput,
   DispatchResult,
+  InstalledAgent,
   Note,
   NoteAssociation,
   ProjectInfo,
@@ -240,9 +241,96 @@ export function resolveWorkspaceId(ref: { id: string; path?: string } | null | u
 
 // ------------------------------------------------------------------ dispatch
 
-export async function listAgents(host: Host, workspaceId: string): Promise<AgentInfo[]> {
-  const result = await host.call('agents.list', { workspaceId })
-  return (result?.agents ?? []) as AgentInfo[]
+function parseJson(raw: string): any {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function worktreePathFromId(worktreeId: string | null | undefined): string {
+  if (!worktreeId) return ''
+  const idx = worktreeId.indexOf('::')
+  return idx >= 0 ? worktreeId.slice(idx + 2) : worktreeId
+}
+
+export async function listInstalledAgents(workspacePath?: string): Promise<InstalledAgent[]> {
+  const args = ['agent', 'installed', '--json']
+  if (workspacePath && fs.existsSync(workspacePath)) args.push('--worktree', `path:${workspacePath}`)
+  let res = await runCli(args, 10000)
+  if (!res.ok && workspacePath) {
+    res = await runCli(['agent', 'installed', '--json'], 10000)
+  }
+  if (!res.ok) return []
+  const parsed = parseJson(res.stdout)
+  const rows = (parsed?.result?.agents ?? []) as any[]
+  return rows
+    .filter((a) => typeof a?.id === 'string' && a.id)
+    .map((a) => ({ id: String(a.id), name: String(a.name ?? a.id), default: a.default === true }))
+}
+
+export async function listAgents(host: Host, workspaceId: string, workspacePath?: string): Promise<AgentInfo[]> {
+  const [hostRes, cliRes] = await Promise.all([
+    host.call('agents.list', { workspaceId }).catch(() => ({ agents: [] })),
+    workspacePath && fs.existsSync(workspacePath) ? runCli(['agent', 'list', '--json'], 8000) : Promise.resolve(null)
+  ])
+  const hostAgents = ((hostRes?.agents ?? []) as AgentInfo[]).map((a) => ({
+    ...a,
+    kind: a.terminalId ? ('terminal' as const) : a.kind
+  }))
+  if (!cliRes?.ok || !workspacePath) return hostAgents
+
+  const parsed = parseJson(cliRes.stdout)
+  const cliRows = ((parsed?.result?.agents ?? []) as any[]).filter((row) => {
+    const wtPath = worktreePathFromId(row?.worktreeId)
+    return wtPath && pathsEqual(wtPath, workspacePath)
+  })
+  if (cliRows.length === 0) return hostAgents
+
+  const merged: AgentInfo[] = []
+  const usedCli = new Set<number>()
+
+  for (const a of hostAgents) {
+    if (a.terminalId) {
+      merged.push(a)
+      continue
+    }
+    const idx = cliRows.findIndex(
+      (r, i) => !usedCli.has(i) && r.kind === 'chat' && r.agent === a.agent
+    )
+    if (idx >= 0) {
+      usedCli.add(idx)
+      const r = cliRows[idx]
+      merged.push({
+        ...a,
+        orcaSessionId: String(r.orcaSessionId ?? ''),
+        kind: 'chat',
+        title: (r.title as string | null) ?? a.title,
+        state: (r.state as AgentInfo['state']) ?? a.state
+      })
+    } else {
+      merged.push(a)
+    }
+  }
+
+  for (let i = 0; i < cliRows.length; i += 1) {
+    if (usedCli.has(i)) continue
+    const r = cliRows[i]
+    if (r.kind !== 'chat' || !r.orcaSessionId) continue
+    merged.push({
+      terminalId: null,
+      orcaSessionId: String(r.orcaSessionId),
+      kind: 'chat',
+      title: (r.title as string | null) ?? null,
+      agent: (r.agent as string | null) ?? null,
+      state: (r.state as AgentInfo['state']) ?? 'done',
+      stateStartedAt: Number(r.updatedAt ?? Date.now()),
+      sessionId: null,
+      task: null
+    })
+  }
+  return merged
 }
 
 export async function listSessions(host: Host, workspaceId?: string): Promise<SessionInfo[]> {
@@ -306,7 +394,13 @@ async function focusTerminal(host: Host, terminalId: string): Promise<void> {
  * (agent.resume then sendText), new-agent (agent.launch with prompt),
  * new-worktree (workspace.create with agent+prompt).
  */
-export async function dispatch(host: Host, note: Note, input: DispatchInput, workspaces: WorkspaceInfo[]): Promise<DispatchResult> {
+export async function dispatch(
+  host: Host,
+  note: Note,
+  input: DispatchInput,
+  workspaces: WorkspaceInfo[],
+  projects: ProjectInfo[] = []
+): Promise<DispatchResult> {
   const prompt = input.prompt
   if (!prompt.trim()) return { ok: false, error: 'The prompt is empty.' }
   if (input.mode !== 'new-worktree' && !input.workspaceId) return { ok: false, error: 'Choose a worktree first.' }
@@ -315,6 +409,19 @@ export async function dispatch(host: Host, note: Note, input: DispatchInput, wor
 
   try {
     if (input.mode === 'existing-agent') {
+      if (input.orcaSessionId) {
+        const subject = note.title.trim() || prompt.trim().split('\n')[0].slice(0, 80) || 'Post-it note'
+        const sent = await runCli(
+          ['orchestration', 'send', '--from', 'post-it', '--to', `orca_session_id:${input.orcaSessionId}`, '--type', 'handoff', '--subject', subject, '--body', prompt, '--json'],
+          20000
+        )
+        const parsed = parseJson(sent.stdout)
+        if (!sent.ok || parsed?.ok === false) {
+          return { ok: false, error: parsed?.error?.message || sent.stderr || 'Could not deliver prompt to the chat agent.' }
+        }
+        const name = input.agent ? agentLabel(input.agent) : 'agent'
+        return { ok: true, summary: `Sent to ${name} chat` }
+      }
       if (!input.terminalId) return { ok: false, error: 'Choose an agent first.' }
       const agents = await listAgents(host, input.workspaceId!)
       const agent = agents.find((a) => a.terminalId === input.terminalId)
@@ -336,6 +443,20 @@ export async function dispatch(host: Host, note: Note, input: DispatchInput, wor
     }
     if (input.mode === 'new-agent') {
       if (!input.agent || !AGENT_ID_PATTERN.test(input.agent)) return { ok: false, error: 'Choose an agent type.' }
+      const model = input.model?.trim()
+      const effort = input.effort?.trim()
+      if ((model || effort) && workspace?.path) {
+        if (effort && !model) return { ok: false, error: 'Enter a model ID to set reasoning effort.' }
+        const args = ['agent', 'launch', '--agent', input.agent, '--worktree', `path:${workspace.path}`, '--prompt', prompt, '--focus', '--json']
+        if (model) args.push('--model', model)
+        if (effort) args.push('--effort', effort)
+        const launched = await runCli(args, 25000)
+        const parsed = parseJson(launched.stdout)
+        if (!launched.ok || parsed?.ok === false) {
+          return { ok: false, error: parsed?.error?.message || launched.stderr || 'The agent did not start.' }
+        }
+        return { ok: true, summary: `Started ${agentLabel(input.agent)}${model ? ` (${model}${effort ? ` · ${effort}` : ''})` : ''} in ${where}` }
+      }
       const launched = await host.call('agent.launch', { workspaceId: input.workspaceId, agent: input.agent, prompt })
       if (!launched?.terminalId) return { ok: false, error: 'The agent did not start.' }
       await focusTerminal(host, launched.terminalId)
@@ -344,6 +465,23 @@ export async function dispatch(host: Host, note: Note, input: DispatchInput, wor
     if (input.mode === 'new-worktree') {
       if (!input.projectId) return { ok: false, error: 'Choose a project first.' }
       if (!input.agent || !AGENT_ID_PATTERN.test(input.agent)) return { ok: false, error: 'Choose an agent type.' }
+      const model = input.model?.trim()
+      const effort = input.effort?.trim()
+      const project = projects.find((p) => p.id === input.projectId)
+      if ((model || effort) && project?.path) {
+        if (effort && !model) return { ok: false, error: 'Enter a model ID to set reasoning effort.' }
+        const args = ['worktree', 'create', '--repo', `path:${project.path}`, '--agent', input.agent, '--prompt', prompt, '--json']
+        const wtName = input.worktreeName?.trim()
+        if (wtName) args.push('--name', wtName)
+        if (model) args.push('--model', model)
+        if (effort) args.push('--effort', effort)
+        const created = await runCli(args, 30000)
+        const parsed = parseJson(created.stdout)
+        if (!created.ok || parsed?.ok === false) {
+          return { ok: false, error: parsed?.error?.message || created.stderr || 'The worktree could not be created.' }
+        }
+        return { ok: true, summary: `Started ${agentLabel(input.agent)}${model ? ` (${model}${effort ? ` · ${effort}` : ''})` : ''} in a new worktree` }
+      }
       const params: Record<string, unknown> = { projectId: input.projectId, agent: input.agent, prompt, open: true }
       if (input.hostId) params.hostId = input.hostId
       const wtName = input.worktreeName?.trim()

@@ -15,6 +15,7 @@ import {
 import { STORAGE_KEYS } from '../src/protocol'
 import type {
   AgentInfo,
+  InstalledAgent,
   NoteColorId,
   ContextInfo,
   DispatchMode,
@@ -50,12 +51,17 @@ interface SendState {
   worktreeName: string
   mode: 'existing' | 'new' | 'resume'
   terminalId: string | null
+  orcaSessionId: string | null
+  selectedAgentName: string | null
   agent: string
   customAgent: string
+  model: string
+  effort: string
   sessionId: string | null
   prompt: string
   agents: AgentInfo[]
   sessions: SessionInfo[]
+  installedAgents: InstalledAgent[]
   busy: boolean
   error: string
 }
@@ -99,7 +105,8 @@ async function req<K extends keyof PluginRequests>(
 ): Promise<PluginRequestOutput<K>> {
   try {
     const request = orca.plugin.request as (name: string, input?: unknown) => Promise<unknown>
-    const value = input === undefined ? await request(name) : await request(name, input)
+    const clean = input === undefined ? undefined : JSON.parse(JSON.stringify(input))
+    const value = clean === undefined ? await request(name) : await request(name, clean)
     return value as PluginRequestOutput<K>
   } catch (error) {
     const err = error as Error & { code?: string }
@@ -394,11 +401,24 @@ function renderAssoc(overrideProjectId?: string): void {
 
 // ------------------------------------------------------------------ send dialog
 
-const AGENT_OPTIONS = [
-  'claude', 'codex', 'opencode', 'opencode2', 'codebuddy', 'qoder', 'qoder-cn', 'qwen-code',
-  'antigravity', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot',
-  'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'
+const EFFORT_LEVELS: readonly { id: string; label: string }[] = [
+  { id: '', label: 'Default' },
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Med' },
+  { id: 'high', label: 'High' },
+  { id: 'xhigh', label: 'XHigh' },
+  { id: 'max', label: 'Max' }
 ]
+
+function pickDefaultAgent(installed: InstalledAgent[], current?: string): string {
+  if (current && (current === '__custom__' || installed.some((a) => a.id === current))) return current
+  const def = installed.find((a) => a.default) ?? installed[0]
+  return def?.id ?? '__custom__'
+}
+
+function firstTargetableAgent(agents: AgentInfo[]): AgentInfo | null {
+  return agents.find((a) => Boolean(a.terminalId || a.orcaSessionId)) ?? null
+}
 
 async function openSend(noteId: string): Promise<void> {
   const n = note(noteId)
@@ -415,20 +435,28 @@ async function openSend(noteId: string): Promise<void> {
     }
   }
   const agentsRes = workspaceId ? await req('agents.get', { workspaceId }).catch(() => null) : null
+  const agents = agentsRes?.agents ?? []
+  const installedAgents = agentsRes?.installedAgents ?? []
+  const firstTarget = firstTargetableAgent(agents)
   S.send = {
     noteId,
     projectId,
     workspaceId,
     newWorktree: false,
     worktreeName: '',
-    mode: agentsRes?.agents?.length ? 'existing' : 'new',
-    terminalId: agentsRes?.agents?.[0]?.terminalId ?? null,
-    agent: 'claude',
+    mode: firstTarget ? 'existing' : 'new',
+    terminalId: firstTarget?.terminalId ?? null,
+    orcaSessionId: firstTarget?.terminalId ? null : (firstTarget?.orcaSessionId ?? null),
+    selectedAgentName: firstTarget?.agent ?? null,
+    agent: pickDefaultAgent(installedAgents),
     customAgent: '',
+    model: '',
+    effort: '',
     sessionId: agentsRes?.sessions?.[0]?.sessionId ?? null,
     prompt: buildPrompt(n),
-    agents: agentsRes?.agents ?? [],
+    agents,
     sessions: agentsRes?.sessions ?? [],
+    installedAgents,
     busy: false,
     error: suggest.reason.includes('unavailable') ? `The note's worktree is unavailable — choose a replacement destination.` : ''
   }
@@ -449,25 +477,52 @@ function sendDialogHtml(): string {
   const wsOptions = ['<option value="">Choose a worktree…</option>'].concat(
     wsOfProject.map((w) => `<option value="${R.esc(w.id)}"${w.id === s.workspaceId ? ' selected' : ''}>${R.esc(w.name)}${w.branch ? ` (${R.esc(w.branch)})` : ''}</option>`)
   )
-  const agentOptions = AGENT_OPTIONS.map((a) => `<option value="${a}"${a === s.agent ? ' selected' : ''}>${R.esc(a)}</option>`).join('')
+  const agentOptions = s.installedAgents
+    .map((a) => `<option value="${R.esc(a.id)}"${a.id === s.agent ? ' selected' : ''}>${R.esc(a.name)}${a.default ? ' (default)' : ''}</option>`)
+    .join('')
   const stateBadge = (a: AgentInfo) =>
     `<span class="pi-badge ${a.state === 'working' ? 'working' : a.state === 'blocked' ? 'blocked' : 'ok'}">${a.state}</span>`
   const agentRows = s.agents.length
-    ? s.agents.map((a) => `<div class="pi-radio-row${s.mode === 'existing' && s.terminalId === a.terminalId ? ' selected' : ''}" data-act="send-pick-agent" data-terminal="${R.esc(a.terminalId ?? '')}" role="radio" aria-checked="${s.mode === 'existing' && s.terminalId === a.terminalId}" tabindex="0">
-        ${icon('bot', 15)}
-        <div class="pi-radio-main"><div class="pi-radio-title">${R.esc(a.title ?? a.agent ?? 'Agent')}${a.task?.title ? ` — ${R.esc(a.task.title)}` : ''}</div>
-        <div class="pi-radio-sub">${R.esc(a.agent ?? 'unknown agent')}${a.sessionId ? ' · session' : ''}</div></div>
-        ${stateBadge(a)}
-      </div>`).join('')
+    ? s.agents.map((a) => {
+        const canTarget = Boolean(a.terminalId || a.orcaSessionId)
+        const selected =
+          canTarget &&
+          s.mode === 'existing' &&
+          ((Boolean(a.terminalId) && s.terminalId === a.terminalId) ||
+            (!a.terminalId && Boolean(a.orcaSessionId) && s.orcaSessionId === a.orcaSessionId))
+        const kindLabel = a.kind === 'chat' || (!a.terminalId && a.orcaSessionId) ? 'chat' : a.terminalId ? 'terminal' : 'no active session'
+        const attrs = canTarget
+          ? ` data-act="send-pick-agent"${a.terminalId ? ` data-terminal="${R.esc(a.terminalId)}"` : ''}${a.orcaSessionId ? ` data-orca-session="${R.esc(a.orcaSessionId)}"` : ''} data-agent-name="${R.esc(a.agent ?? '')}" role="radio" aria-checked="${selected}" tabindex="0"`
+          : ' aria-disabled="true"'
+        return `<div class="pi-radio-row${selected ? ' selected' : ''}${canTarget ? '' : ' disabled'}"${attrs}>
+          <span class="pi-radio-dot" aria-hidden="true"></span>
+          ${icon('bot', 15)}
+          <div class="pi-radio-main"><div class="pi-radio-title">${R.esc(a.title ?? a.agent ?? 'Agent')}${a.task?.title ? ` — ${R.esc(a.task.title)}` : ''}</div>
+          <div class="pi-radio-sub">${R.esc(a.agent ?? 'agent')} · ${kindLabel}</div></div>
+          ${stateBadge(a)}
+        </div>`
+      }).join('')
     : `<div class="pi-mode-empty"><span>No agent is running in this worktree.</span><button type="button" class="pi-btn secondary" data-act="send-mode" data-mode="new" style="padding:3px 9px;font-size:11.5px">Start new</button></div>`
   const sessionRows = s.sessions.length
     ? `<select data-send="session" aria-label="Session to resume">${s.sessions.map((x) => `<option value="${R.esc(x.sessionId)}"${x.sessionId === s.sessionId ? ' selected' : ''}>${R.esc(x.title || x.sessionId.slice(0, 8))} — ${R.esc(x.agent)}${x.running ? ' (running)' : ''}</option>`).join('')}</select>`
     : '<div class="pi-mode-empty"><span>No recent sessions in this worktree.</span></div>'
-  const modePanel =
-    s.mode === 'existing'
+  const newAgentPanel = `<div class="pi-launch-row">
+      <select data-send="agent" aria-label="Agent">${agentOptions}<option value="__custom__"${s.agent === '__custom__' ? ' selected' : ''}>Custom…</option></select>
+      ${s.agent === '__custom__' ? `<input type="text" data-send="custom-agent" placeholder="agent id, e.g. claude" value="${R.esc(s.customAgent)}">` : ''}
+    </div>
+    <input type="text" data-send="model" placeholder="Model (optional — defaults to Orca settings)" value="${R.esc(s.model)}">
+    <div class="pi-effort-bar">
+      <span class="pi-effort-label">Effort</span>
+      <div class="pi-effort-pills" role="radiogroup" aria-label="Reasoning effort">
+        ${EFFORT_LEVELS.map((e) => `<button type="button" class="pi-effort-pill${s.effort === e.id ? ' selected' : ''}" data-act="send-effort" data-effort="${e.id}" role="radio" aria-checked="${s.effort === e.id}">${e.label}</button>`).join('')}
+      </div>
+    </div>`
+  const modePanel = s.newWorktree
+    ? newAgentPanel
+    : s.mode === 'existing'
       ? agentRows
       : s.mode === 'new'
-        ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><select data-send="agent" style="flex:1;min-width:140px">${agentOptions}<option value="__custom__"${s.agent === '__custom__' ? ' selected' : ''}>Custom…</option></select>${s.agent === '__custom__' ? `<input type="text" data-send="custom-agent" placeholder="agent id, e.g. my-agent" value="${R.esc(s.customAgent)}" style="flex:1;min-width:140px">` : ''}</div>`
+        ? newAgentPanel
         : sessionRows
   return `${n.color !== 'default' ? `<div class="pi-dlg-accent" data-color="${R.esc(n.color)}"></div>` : ''}
   <div class="pi-dlg-head"><h2>${icon('send', 15)} Send to agent</h2><button class="pi-iconbtn" data-act="dlg-close" aria-label="Close">${icon('close', 15)}</button></div>
@@ -486,11 +541,11 @@ function sendDialogHtml(): string {
     </div>
     <div class="pi-field">
       <div class="pi-field-label">Agent</div>
-      <div class="pi-mode-tabs" role="radiogroup" aria-label="Agent dispatch mode">
+      ${s.newWorktree ? '' : `<div class="pi-mode-tabs" role="radiogroup" aria-label="Agent dispatch mode">
         <button type="button" class="pi-mode-tab${s.mode === 'existing' ? ' selected' : ''}" data-act="send-mode" data-mode="existing" role="radio" aria-checked="${s.mode === 'existing'}">${icon('bot', 13)} Existing${s.agents.length ? ` (${s.agents.length})` : ''}</button>
         <button type="button" class="pi-mode-tab${s.mode === 'new' ? ' selected' : ''}" data-act="send-mode" data-mode="new" role="radio" aria-checked="${s.mode === 'new'}">${icon('plus', 13)} New agent</button>
         <button type="button" class="pi-mode-tab${s.mode === 'resume' ? ' selected' : ''}" data-act="send-mode" data-mode="resume" role="radio" aria-checked="${s.mode === 'resume'}">${icon('refresh', 13)} Resume</button>
-      </div>
+      </div>`}
       <div class="pi-mode-panel">${modePanel}</div>
     </div>
     <div class="pi-field"><label>Prompt sent to the agent</label><textarea class="pi-body" data-send="prompt" rows="4">${R.esc(s.prompt)}</textarea></div>
@@ -518,7 +573,19 @@ async function refreshSendAgents(): Promise<void> {
   if (res) {
     s.agents = res.agents
     s.sessions = res.sessions
-    if (!s.agents.some((a) => a.terminalId === s.terminalId)) s.terminalId = s.agents[0]?.terminalId ?? null
+    if (res.installedAgents) {
+      s.installedAgents = res.installedAgents
+      s.agent = pickDefaultAgent(s.installedAgents, s.agent)
+    }
+    const stillValid =
+      (s.terminalId && s.agents.some((a) => a.terminalId === s.terminalId)) ||
+      (s.orcaSessionId && s.agents.some((a) => a.orcaSessionId === s.orcaSessionId))
+    if (!stillValid) {
+      const first = firstTargetableAgent(s.agents)
+      s.terminalId = first?.terminalId ?? null
+      s.orcaSessionId = first?.terminalId ? null : (first?.orcaSessionId ?? null)
+      s.selectedAgentName = first?.agent ?? null
+    }
     renderSend()
   }
 }
@@ -539,7 +606,7 @@ async function runSend(): Promise<void> {
     renderSend()
     return
   }
-  if (mode === 'existing-agent' && !s.terminalId) {
+  if (mode === 'existing-agent' && !s.terminalId && !s.orcaSessionId) {
     s.error = 'Choose an existing agent, or start a new one.'
     renderSend()
     return
@@ -554,6 +621,13 @@ async function runSend(): Promise<void> {
     renderSend()
     return
   }
+  const model = s.model.trim()
+  const effort = s.effort.trim()
+  if ((mode === 'new-agent' || mode === 'new-worktree') && effort && !model) {
+    s.error = 'Enter a model ID to set reasoning effort.'
+    renderSend()
+    return
+  }
   s.busy = true
   s.error = ''
   renderSend()
@@ -565,7 +639,10 @@ async function runSend(): Promise<void> {
       workspaceId: s.newWorktree ? undefined : s.workspaceId,
       projectId: s.projectId || undefined,
       terminalId: mode === 'existing-agent' ? s.terminalId ?? undefined : undefined,
-      agent: agentId || undefined,
+      orcaSessionId: mode === 'existing-agent' ? s.orcaSessionId ?? undefined : undefined,
+      agent: mode === 'existing-agent' ? (s.selectedAgentName ?? undefined) : (agentId || undefined),
+      model: (mode === 'new-agent' || mode === 'new-worktree') && model ? model : undefined,
+      effort: (mode === 'new-agent' || mode === 'new-worktree') && effort ? effort : undefined,
       sessionId: mode === 'resume-session' ? s.sessionId ?? undefined : undefined,
       worktreeName: s.newWorktree ? s.worktreeName : undefined
     })
@@ -632,18 +709,25 @@ async function doPin(id: string): Promise<void> {
 
 async function doArchive(id: string): Promise<void> {
   const res = await req('note.update', { id, patch: { state: 'archived' } })
-  if (res?.note) upsertLocal(res.note)
+  if (res?.note) {
+    if (S.editorId === id) dismissDialogs()
+    upsertLocal(res.note)
+  }
 }
 
 async function doUnarchive(id: string): Promise<void> {
   const res = await req('note.update', { id, patch: { state: 'active' } })
-  if (res?.note) upsertLocal(res.note)
+  if (res?.note) {
+    if (S.editorId === id) dismissDialogs()
+    upsertLocal(res.note)
+  }
 }
 
 async function doDelete(id: string): Promise<void> {
   const res = await req('note.delete', { id })
   const n = res?.note
   if (n) {
+    if (S.editorId === id) dismissDialogs()
     upsertLocal(n)
     toast('Moved to Trash', 'ok', { label: 'Undo', run: () => void req('note.restore', { id }) })
   }
@@ -651,7 +735,10 @@ async function doDelete(id: string): Promise<void> {
 
 async function doRestore(id: string): Promise<void> {
   const res = await req('note.restore', { id })
-  if (res?.note) upsertLocal(res.note)
+  if (res?.note) {
+    if (S.editorId === id) dismissDialogs()
+    upsertLocal(res.note)
+  }
 }
 
 async function doDestroy(id: string): Promise<void> {
@@ -905,6 +992,18 @@ function bindEvents(): void {
     }
     if (target.matches('dialog [data-field="body"]')) {
       editorInput('body', (target as HTMLTextAreaElement).value)
+      return
+    }
+    if (target.matches('[data-send="model"]') && S.send) {
+      S.send.model = (target as HTMLInputElement).value
+      return
+    }
+    if (target.matches('[data-send="custom-agent"]') && S.send) {
+      S.send.customAgent = (target as HTMLInputElement).value
+      return
+    }
+    if (target.matches('[data-send="prompt"]') && S.send) {
+      S.send.prompt = (target as HTMLTextAreaElement).value
     }
   })
 
@@ -973,6 +1072,10 @@ async function sendChange(target: HTMLElement): Promise<void> {
   }
   if (field === 'custom-agent') {
     s.customAgent = (target as HTMLInputElement).value
+    return
+  }
+  if (field === 'model') {
+    s.model = (target as HTMLInputElement).value
     return
   }
   if (field === 'session') {
@@ -1047,7 +1150,17 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
     case 'send-pick-agent': {
       if (!S.send) break
       S.send.mode = 'existing'
-      S.send.terminalId = el.dataset.terminal || null
+      const term = el.dataset.terminal || null
+      const orcaSess = el.dataset.orcaSession || null
+      S.send.terminalId = term
+      S.send.orcaSessionId = term ? null : orcaSess
+      S.send.selectedAgentName = el.dataset.agentName || null
+      renderSend()
+      break
+    }
+    case 'send-effort': {
+      if (!S.send) break
+      S.send.effort = el.dataset.effort ?? ''
       renderSend()
       break
     }
@@ -1126,6 +1239,7 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       break
     case 'destroy-confirm':
       await req('note.destroy', { id })
+      dismissDialogs()
       toast('Note deleted forever')
       break
     case 'duplicate':

@@ -72,6 +72,7 @@ export function noteCardHtml(note: Note, ctx: RenderCtx, resolved?: { projectAva
           `<button class="pi-iconbtn" data-act="send" data-id="${esc(note.id)}" title="Send to agent" aria-label="Send note to agent">${icon('send', 14)}</button>` +
           `<button class="pi-iconbtn" data-act="more" data-id="${esc(note.id)}" title="More" aria-label="More actions">${icon('more', 14)}</button>`
   const pin = `<button class="pi-iconbtn note-pin${note.pinned ? ' pinned' : ''}" data-act="pin" data-id="${esc(note.id)}" title="${note.pinned ? 'Unpin' : 'Pin'}" aria-label="${note.pinned ? 'Unpin note' : 'Pin note'}" aria-pressed="${note.pinned}">${icon('pin', 13)}</button>`
+  const pinInBar = `<button class="pi-iconbtn${note.pinned ? ' pinned' : ''}" data-act="pin" data-id="${esc(note.id)}" title="${note.pinned ? 'Unpin' : 'Pin'}" aria-label="${note.pinned ? 'Unpin note' : 'Pin note'}" aria-pressed="${note.pinned}">${icon('pin', 13)}</button>`
   const draggable = ctx.searching ? '' : ' draggable="true"'
   const chips = chipHtml(note.association, resolved)
 
@@ -92,11 +93,11 @@ export function noteCardHtml(note: Note, ctx: RenderCtx, resolved?: { projectAva
   }
 
   return `<article class="note" data-color="${esc(note.color)}" data-id="${esc(note.id)}" data-note tabindex="0"${draggable}>
-    ${pin}
+    ${note.pinned ? `<span class="note-pin pinned" aria-hidden="true">${icon('pin', 13)}</span>` : ''}
     ${note.title ? `<h3 class="note-title">${esc(note.title)}</h3>` : ''}
     ${note.body ? `<div class="note-body${note.title ? '' : ' no-title'}">${linkify(note.body)}</div>` : ''}
     ${chips}
-    <div class="note-actions">${actions}</div>
+    <div class="note-actions">${actions}<span class="note-actions-sep" aria-hidden="true"></span>${pinInBar}</div>
   </article>`
 }
 

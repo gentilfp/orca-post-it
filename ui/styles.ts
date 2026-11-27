@@ -320,7 +320,7 @@ html.dark [data-color="gray"]    { --note-bg: #2A2D33; --note-fg: #E7E9EE; --not
   color: var(--note-fg, var(--orca-foreground));
   border: 1px solid var(--note-border, var(--orca-border));
   border-radius: var(--pi-radius);
-  padding: 12px 13px 10px;
+  padding: 11px 12px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--pi-shadow-sm);
   cursor: pointer;
   transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
@@ -342,46 +342,39 @@ html.dark .note:hover {
 
 .note-title {
   font-weight: 650; font-size: 13.5px; line-height: 1.35; letter-spacing: -0.01em;
-  margin: 0 28px 5px 0; white-space: pre-wrap; word-break: break-word;
+  margin: 0 24px 4px 0; white-space: pre-wrap; word-break: break-word;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .note-body {
   white-space: pre-wrap; word-break: break-word; margin: 0;
-  font-size: 12.8px; line-height: 1.5; opacity: 0.92;
+  font-size: 12.8px; line-height: 1.48; opacity: 0.9;
+  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
 }
-.note-body.no-title { padding-right: 26px; }
+.note-body.no-title { padding-right: 24px; }
 .note-body:empty { display: none; }
 .note-body a, .pi-dlg-body a { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 .note-pin {
-  position: absolute; top: 8px; right: 8px;
+  position: absolute; top: 7px; right: 7px;
   border: 0; background: transparent; color: var(--note-fg, var(--orca-muted-foreground));
   width: 24px; height: 24px; border-radius: 6px; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   opacity: 0; transition: opacity 0.12s ease, background 0.12s ease;
 }
-.note:hover .note-pin, .note:focus-within .note-pin, .note-pin.pinned { opacity: 0.55; }
+.note-pin.pinned { opacity: 0.9; }
+.note:hover .note-pin, .note:focus-within .note-pin { opacity: 0; pointer-events: none; }
 .note-pin:hover { background: rgba(127, 127, 127, 0.18); opacity: 1 !important; }
-.note-pin:focus-visible { outline: 2px solid var(--orca-ring); opacity: 1 !important; }
-.note-pin.pinned {
-  opacity: 0.95;
+.note-pin:focus-visible { outline: 2px solid var(--orca-ring); opacity: 1 !important; pointer-events: auto; }
+.note-pin.pinned, .note-pin.pinned[aria-pressed="true"] {
   background: rgba(0, 0, 0, 0.08);
   color: var(--note-fg, var(--orca-foreground));
 }
-html.dark .note-pin.pinned {
+html.dark .note-pin.pinned, html.dark .note-pin.pinned[aria-pressed="true"] {
   background: rgba(255, 255, 255, 0.12);
   color: var(--note-fg, var(--orca-foreground));
 }
-.note-pin.pinned[aria-pressed="true"] {
-  background: rgba(0, 0, 0, 0.08);
-  color: var(--note-fg, var(--orca-foreground));
-}
-html.dark .note-pin.pinned[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--note-fg, var(--orca-foreground));
-}
-@media (hover: none) { .note-pin { opacity: 0.6; } }
 
-.note-chip-row { margin-top: 10px; display: flex; gap: 5px; flex-wrap: wrap; }
+.note-chip-row { margin-top: 9px; display: flex; gap: 5px; flex-wrap: wrap; }
 .note-chip-row .pi-chip {
   background: rgba(0, 0, 0, 0.07);
   color: var(--note-fg, var(--orca-muted-foreground));
@@ -395,22 +388,40 @@ html.dark .note-chip-row .pi-chip {
 html.dark .note-chip-row .pi-chip.unavailable { color: #ff8a8e; background: rgba(229, 72, 77, 0.18); }
 
 .note-actions {
-  display: flex; align-items: center; gap: 2px;
-  margin-top: 6px; margin-left: -4px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
+  position: absolute; top: 6px; right: 6px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 1px;
+  padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--note-bg, var(--orca-card)) 90%, var(--orca-background));
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--note-border, var(--orca-border));
+  box-shadow: var(--pi-shadow-md);
+  opacity: 0; pointer-events: none; transform: translateY(-2px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
 }
-.note:hover .note-actions, .note:focus-within .note-actions { opacity: 1; }
-@media (hover: none) { .note-actions { opacity: 1; } }
+.note:hover .note-actions, .note:focus-within .note-actions {
+  opacity: 1; pointer-events: auto; transform: translateY(0);
+}
+@media (hover: none) {
+  .note-actions { opacity: 1; pointer-events: auto; transform: none; }
+}
 .note-actions .pi-iconbtn {
   width: 24px; height: 24px; border-radius: 6px;
-  color: var(--note-fg, var(--orca-muted-foreground)); opacity: 0.78;
+  color: var(--note-fg, var(--orca-muted-foreground)); opacity: 0.8;
 }
 .note-actions .pi-iconbtn:hover {
-  background: rgba(127, 127, 127, 0.2); opacity: 1;
+  background: rgba(127, 127, 127, 0.22); opacity: 1;
   color: var(--note-fg, var(--orca-foreground));
 }
 .note-actions .pi-iconbtn.danger:hover { color: #e5484d; }
+.note-actions .pi-iconbtn.pinned, .note-actions .pi-iconbtn.pinned[aria-pressed="true"] {
+  background: rgba(0, 0, 0, 0.10); color: var(--note-fg, var(--orca-foreground)); opacity: 1;
+}
+html.dark .note-actions .pi-iconbtn.pinned, html.dark .note-actions .pi-iconbtn.pinned[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.14); color: var(--note-fg, var(--orca-foreground)); opacity: 1;
+}
+.note-actions-sep {
+  width: 1px; height: 14px; background: currentColor; opacity: 0.16; margin: 0 2px;
+}
 
 /* ---------- list layout ---------- */
 .pi-list { display: flex; flex-direction: column; gap: 7px; }
@@ -431,18 +442,18 @@ html.dark .note-chip-row .pi-chip.unavailable { color: #ff8a8e; background: rgba
 }
 .pi-list .note-pin {
   position: static; flex: none; width: 22px; height: 22px; margin-left: -3px;
-  opacity: 0.4;
+  opacity: 0.4; pointer-events: auto;
 }
-.pi-list .note:hover .note-pin, .pi-list .note:focus-within .note-pin { opacity: 0.7; }
+.pi-list .note:hover .note-pin, .pi-list .note:focus-within .note-pin { opacity: 0.75; pointer-events: auto; }
 .pi-list .note-pin.pinned { opacity: 1; }
 .pi-list .note-title {
-  margin: 0; flex: 1; min-width: 0;
+  margin: 0; flex: 1; min-width: 0; display: block;
   font-size: 13px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pi-list .note-actions {
-  position: static; padding: 0; border: 0; background: transparent; box-shadow: none;
-  margin: 0 -4px 0 auto; opacity: 0; flex: none;
+  position: static; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none;
+  margin: 0 -4px 0 auto; opacity: 0; flex: none; transform: none; pointer-events: auto;
 }
 .pi-list .note:hover .note-actions, .pi-list .note:focus-within .note-actions { opacity: 1; }
 .pi-list .note-list-sub {
@@ -450,7 +461,7 @@ html.dark .note-chip-row .pi-chip.unavailable { color: #ff8a8e; background: rgba
   padding-left: 26px; flex-wrap: wrap;
 }
 .pi-list .note-body {
-  flex: 1 1 140px; min-width: 0; padding-right: 0;
+  flex: 1 1 140px; min-width: 0; padding-right: 0; display: block;
   font-size: 12px; opacity: 0.76;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -527,7 +538,7 @@ html.dark .pi-swatch[aria-checked="true"] { color: rgba(255, 255, 255, 0.88); }
 }
 .pi-field { margin-bottom: 12px; }
 .pi-field:last-child { margin-bottom: 0; }
-.pi-field > label, .pi-field-label {
+.pi-field > label:not(.pi-toggle-row), .pi-field-label {
   display: block; font-size: 11px; font-weight: 650; letter-spacing: 0.03em;
   text-transform: uppercase; color: var(--orca-muted-foreground); margin-bottom: 5px;
 }
@@ -627,34 +638,81 @@ html.dark .pi-swatch[aria-checked="true"] { color: rgba(255, 255, 255, 0.88); }
 .pi-mode-tab:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 1px; }
 
 .pi-mode-panel {
+  display: flex; flex-direction: column; gap: 5px;
   background: color-mix(in srgb, var(--orca-muted) 42%, transparent);
   border: 1px solid var(--orca-border);
-  border-radius: 10px; padding: 8px;
+  border-radius: 10px; padding: 7px;
 }
 .pi-mode-empty {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 4px 4px; font-size: 12px; color: var(--orca-muted-foreground);
 }
 
+/* Effort / thinking selector (matches Orca's model picker footer) */
+.pi-launch-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.pi-launch-row > * { flex: 1; min-width: 140px; }
+.pi-effort-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-top: 6px; margin-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--orca-border) 75%, transparent);
+  flex-wrap: wrap;
+}
+.pi-effort-label { font-size: 11.5px; font-weight: 500; color: var(--orca-muted-foreground); }
+.pi-effort-pills { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.pi-effort-pill {
+  border: 1px solid transparent; background: transparent;
+  color: var(--orca-muted-foreground); font: inherit; font-size: 11.5px; font-weight: 500;
+  padding: 3px 8px; border-radius: 7px; cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.pi-effort-pill:hover { color: var(--orca-foreground); background: var(--orca-accent); }
+.pi-effort-pill.selected {
+  background: var(--orca-accent); color: var(--orca-foreground);
+  border-color: color-mix(in srgb, var(--orca-ring) 45%, var(--orca-border));
+  font-weight: 600;
+}
+.pi-effort-pill:focus-visible { outline: 2px solid var(--orca-ring); outline-offset: 1px; }
+
 /* Edit dialog metadata row */
 .pi-meta-box {
-  display: flex; flex-direction: column; gap: 10px;
-  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  display: flex; flex-direction: column;
+  margin-top: 12px; padding: 2px 12px; border-radius: 10px;
   background: color-mix(in srgb, var(--orca-muted) 45%, transparent);
   border: 1px solid var(--orca-border);
 }
 .pi-meta-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 0; flex-wrap: wrap;
 }
-.pi-meta-label { font-size: 11px; font-weight: 600; color: var(--orca-muted-foreground); }
+.pi-meta-row + .pi-meta-row { border-top: 1px solid var(--orca-border); }
+.pi-meta-row .note-chip-row { margin-top: 0; }
+.pi-meta-row .pi-swatches { padding: 0; max-width: none; gap: 6px; }
+.pi-meta-row .pi-swatch { width: 22px; height: 22px; }
+.pi-meta-label { font-size: 11.5px; font-weight: 600; color: var(--orca-muted-foreground); flex: none; }
 
 .pi-radio-row {
-  display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px;
   cursor: pointer; border: 1px solid transparent;
+  background: color-mix(in srgb, var(--orca-background) 55%, transparent);
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 .pi-radio-row:hover { background: var(--orca-accent); }
-.pi-radio-row.selected { border-color: var(--orca-ring); background: var(--orca-accent); }
+.pi-radio-row.selected {
+  border-color: var(--orca-ring);
+  background: color-mix(in srgb, var(--orca-accent) 85%, transparent);
+}
+.pi-radio-row.disabled { opacity: 0.5; cursor: default; }
+.pi-radio-dot {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 1.5px solid var(--orca-muted-foreground);
+  display: inline-grid; place-content: center;
+  transition: border-color 0.12s ease;
+}
+.pi-radio-row.selected .pi-radio-dot { border-color: var(--orca-ring); }
+.pi-radio-row.selected .pi-radio-dot::after {
+  content: ""; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--orca-ring);
+}
 .pi-radio-row .pi-radio-main { flex: 1; min-width: 0; }
 .pi-radio-row .pi-radio-title { font-weight: 550; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pi-radio-row .pi-radio-sub { font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

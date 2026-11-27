@@ -16,6 +16,7 @@ import {
   dispatch as dispatchToAgent,
   discoverPluginKey,
   listAgents,
+  listInstalledAgents,
   listSessions,
   openPanel,
   pluginRootDir,
@@ -263,8 +264,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('agents.get', async ({ workspaceId }) => {
     const workspaces = (await getContext()).workspaces
     const workspace = workspaces.find((w) => w.id === workspaceId) ?? null
-    const [agents, sessions] = await Promise.all([listAgents(host, workspaceId), listSessions(host, workspaceId)])
-    return { agents, sessions, workspace }
+    const [agents, sessions, installedAgents] = await Promise.all([
+      listAgents(host, workspaceId, workspace?.path),
+      listSessions(host, workspaceId),
+      listInstalledAgents(workspace?.path)
+    ])
+    return { agents, sessions, installedAgents, workspace }
   })
 
   handle('agent.suggest', async ({ noteId }) => {
@@ -284,7 +289,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     inflight.add(key)
     try {
       const ctx = await getContext()
-      const result = await dispatchToAgent(host, note, input, ctx.workspaces)
+      const result = await dispatchToAgent(host, note, input, ctx.workspaces, ctx.projects)
       if (result.ok) {
         const title = note.title.trim() || 'Note'
         try {

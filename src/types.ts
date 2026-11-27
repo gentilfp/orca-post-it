@@ -164,8 +164,16 @@ export interface ResolvedAssociation {
   workspace?: (WorkspaceRef & { available: boolean; resolvedId?: string }) | null
 }
 
+export interface InstalledAgent {
+  id: string
+  name: string
+  default?: boolean
+}
+
 export interface AgentInfo {
   terminalId: string | null
+  orcaSessionId?: string | null
+  kind?: 'chat' | 'terminal'
   title: string | null
   agent: string | null
   state: 'working' | 'blocked' | 'waiting' | 'done'
@@ -197,7 +205,10 @@ export interface DispatchInput {
   projectId?: string
   hostId?: string | null
   terminalId?: string
+  orcaSessionId?: string
   agent?: string
+  model?: string
+  effort?: string
   sessionId?: string
   worktreeName?: string
   baseBranch?: string

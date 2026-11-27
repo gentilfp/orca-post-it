@@ -5,6 +5,7 @@ import type {
   ContextInfo,
   DispatchInput,
   DispatchResult,
+  InstalledAgent,
   Note,
   NoteAssociation,
   NoteColorId,
@@ -37,8 +38,8 @@ declare module 'orca' {
     'note.reorder': { input: { orders: Record<string, number> }; output: { ok: boolean } }
     /** Current Orca context plus the association a new note should inherit. */
     'context.get': { output: ContextInfo & { suggestedAssociation: NoteAssociation } }
-    /** Agents and recent sessions of one workspace. */
-    'agents.get': { input: { workspaceId: string }; output: { agents: AgentInfo[]; sessions: SessionInfo[]; workspace: WorkspaceInfo | null } }
+    /** Agents, recent sessions, and installed agents for one workspace. */
+    'agents.get': { input: { workspaceId: string }; output: { agents: AgentInfo[]; sessions: SessionInfo[]; installedAgents?: InstalledAgent[]; workspace: WorkspaceInfo | null } }
     /** Destination precedence for a note: its worktree, else its project, else current. */
     'agent.suggest': { input: { noteId: string }; output: { workspaceId: string | null; projectId: string | null; reason: string } }
     'agent.dispatch': { input: DispatchInput; output: DispatchResult }
