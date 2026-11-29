@@ -67,10 +67,22 @@ function atomicWrite(file: string, data: string): void {
   try {
     fs.writeFileSync(fd, data, 'utf8')
     fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
+  } catch (error) {
+    try {
+      fs.closeSync(fd)
+    } catch {
+      /* ignore */
+    }
+    fs.rmSync(tmp, { force: true })
+    throw error
   }
-  fs.renameSync(tmp, file)
+  fs.closeSync(fd)
+  try {
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    fs.rmSync(tmp, { force: true })
+    throw error
+  }
 }
 
 export class NoteStore {

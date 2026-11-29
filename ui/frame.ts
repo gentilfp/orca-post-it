@@ -1,4 +1,4 @@
-// Typed access to the frame shell's window.orca in html panels and custom editors.
+// Typed access to the frame shell's window.orca in the html panel.
 import type { OrcaFrameApi } from 'orca/frame'
 import '../src/protocol'
 

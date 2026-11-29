@@ -178,7 +178,7 @@ export async function buildContext(host: Host): Promise<ContextInfo> {
   const [current, projects, workspaces] = await Promise.all([readContext(host), listProjects(host), listWorkspaces(host)])
   const projectById = new Map(projects.map((p) => [p.id, p]))
   for (const project of projects) {
-    if (project.kind === 'git' && project.path && !remoteCache.has(project.path)) {
+    if (project.kind === 'git' && project.path) {
       project.remote = gitRemote(project.path)
     }
   }

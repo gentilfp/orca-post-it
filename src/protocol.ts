@@ -1,4 +1,4 @@
-// The panel/editor <-> worker contract, declared once; both sides read it.
+// The panel <-> worker contract, declared once; both sides read it.
 // 'ui/*' keys live in the plugin's own storage (machine-local view preferences).
 import type {
   AgentInfo,
@@ -52,7 +52,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** Notes changed in the worker (or externally on disk); notes included when small. */
     'notes.changed': { rev: number; notes?: Note[]; storage?: StorageState }
-    'context.changed': { context: ContextInfo }
+    'context.changed': { context: ContextInfo & { suggestedAssociation?: NoteAssociation } }
     /** Posted when the new-note command fires and the panel is already open. */
     'postit.newNote': Record<string, never>
   }

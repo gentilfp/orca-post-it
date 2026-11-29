@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "description": "Colorful, local-first sticky notes for Orca. Capture now. Delegate later.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gentilfp/orca-post-it.git"
+  },
+  "homepage": "https://github.com/gentilfp/orca-post-it#readme",
   "type": "module",
   "scripts": {
     "types": "orca plugin types .",

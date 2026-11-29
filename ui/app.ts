@@ -1,7 +1,6 @@
 // Post-it UI in Orca's right-sidebar panel. Every read/write goes through the worker;
 // state stays in sync through plugin events and the shared storage rev key.
 
-import type { OrcaFrameApi } from 'orca/frame'
 import type { PluginRequestInput, PluginRequestOutput, PluginRequests } from 'orca'
 import {
   buildPrompt,
@@ -9,7 +8,6 @@ import {
   isEmptyNote,
   orderForNewSectionMember,
   sectionOf,
-  sortNotes,
   type BoardFilter
 } from '../src/note'
 import { STORAGE_KEYS } from '../src/protocol'
@@ -22,8 +20,7 @@ import type {
   Note,
   NoteAssociation,
   SessionInfo,
-  StorageState,
-  WorkspaceInfo
+  StorageState
 } from '../src/types'
 import { orca } from './frame'
 import { icon } from './icons'
@@ -82,7 +79,6 @@ interface State {
   assocId: string | null
   storageDlg: boolean
   pop: { kind: 'color' | 'menu'; id: string; x: number; y: number } | null
-  confirm: { message: string; action: () => void } | null
 }
 
 let S: State
@@ -287,12 +283,26 @@ function closeDialogs(): void {
   els.dlgZone.innerHTML = ''
 }
 
+function closePop(): void {
+  if (!S.pop) return
+  S.pop = null
+  renderPop()
+}
+
+function flushEditorDraft(): void {
+  if (!editorTimer) return
+  clearTimeout(editorTimer)
+  editorTimer = null
+  const n = S.editorId ? note(S.editorId) : undefined
+  if (n) void req('note.update', { id: n.id, patch: { title: n.title, body: n.body } })
+}
+
 function dismissDialogs(): void {
+  flushEditorDraft()
   S.editorId = null
   S.send = null
   S.assocId = null
   S.storageDlg = false
-  S.confirm = null
   closeDialogs()
 }
 
@@ -559,11 +569,7 @@ function sendDialogHtml(): string {
 
 function renderSend(): void {
   if (!S.send) return
-  const existing = els.dlgZone.querySelector('dialog')
   openDialog(sendDialogHtml())
-  if (existing) {
-    // keep focus stable across re-renders
-  }
 }
 
 async function refreshSendAgents(): Promise<void> {
@@ -600,7 +606,8 @@ async function runSend(): Promise<void> {
   else if (s.mode === 'existing') mode = 'existing-agent'
   else if (s.mode === 'resume') mode = 'resume-session'
   else mode = 'new-agent'
-  const agentId = s.agent === '__custom__' ? s.customAgent.trim() : s.agent
+  const selectedSession = mode === 'resume-session' ? s.sessions.find((x) => x.sessionId === s.sessionId) : undefined
+  const agentId = mode === 'resume-session' ? (selectedSession?.agent ?? '') : s.agent === '__custom__' ? s.customAgent.trim() : s.agent
   if ((mode === 'new-agent' || mode === 'new-worktree' || mode === 'resume-session') && !agentId) {
     s.error = 'Choose an agent type.'
     renderSend()
@@ -690,9 +697,12 @@ function renderStorage(): void {
 async function setStorageDir(dir: string, create: boolean): Promise<void> {
   const res = await req('storage.setDir', { dir, create })
   S.storage = res?.state ?? S.storage
-  const msg = els.dlgZone.querySelector('#storage-msg')
-  if (msg) msg.textContent = res?.message ?? ''
   renderHeader()
+  if (S.storageDlg) {
+    renderStorage()
+    const msg = els.dlgZone.querySelector('#storage-msg')
+    if (msg) msg.textContent = res?.message ?? ''
+  }
 }
 
 // ------------------------------------------------------------------ actions
@@ -1223,18 +1233,23 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       renderPop()
       break
     case 'archive':
+      closePop()
       await doArchive(id)
       break
     case 'unarchive':
+      closePop()
       await doUnarchive(id)
       break
     case 'delete':
+      closePop()
       await doDelete(id)
       break
     case 'restore':
+      closePop()
       await doRestore(id)
       break
     case 'destroy':
+      closePop()
       await doDestroy(id)
       break
     case 'destroy-confirm':
@@ -1243,17 +1258,21 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       toast('Note deleted forever')
       break
     case 'duplicate':
+      closePop()
       await doDuplicate(id)
       break
     case 'copy':
+      closePop()
       await doCopy(id)
       break
     case 'send':
-      S.pop = null
-      renderPop()
+      closePop()
+      flushEditorDraft()
       await openSend(id)
       break
     case 'assoc':
+      closePop()
+      flushEditorDraft()
       S.assocId = id
       renderAssoc()
       break
@@ -1286,15 +1305,15 @@ async function handleAct(act: string, el: HTMLElement, id: string, e: MouseEvent
       const res = await req('note.update', { id, patch: { association } })
       if (res?.note) upsertLocal(res.note)
       S.assocId = null
+      closeDialogs()
       if (S.editorId) renderEditor()
-      else closeDialogs()
       break
     }
     case 'dlg-close':
       if (S.assocId) {
         S.assocId = null
+        closeDialogs()
         if (S.editorId) renderEditor()
-        else closeDialogs()
       } else {
         dismissDialogs()
       }
@@ -1317,11 +1336,16 @@ function bindCardClicks(): void {
     }
   })
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return
+    if (e.key !== 'Enter' && e.key !== ' ') return
     const target = e.target as HTMLElement
-    if (target.matches('.note[data-note]')) {
+    if (target.matches('.note[data-note]') && e.key === 'Enter') {
       S.editorId = target.dataset.id ?? null
       renderEditor()
+      return
+    }
+    if (target.matches('[data-act="new-note"], [data-act="send-pick-agent"]')) {
+      e.preventDefault()
+      target.click()
     }
   })
 }
@@ -1359,8 +1383,7 @@ async function boot(view: View): Promise<void> {
     send: null,
     assocId: null,
     storageDlg: false,
-    pop: null,
-    confirm: null
+    pop: null
   }
 
   const style = document.createElement('style')
@@ -1426,10 +1449,6 @@ async function boot(view: View): Promise<void> {
       if (revTimer) clearTimeout(revTimer)
       revTimer = setTimeout(() => void reloadNotes(), 150)
     }
-  })
-  orca.on('theme', (t) => {
-    const vars = getComputedStyle(document.documentElement)
-    console.log(`THEME EVENT ${t.colorScheme} bg=${vars.getPropertyValue('--orca-background')} htmlClass=${document.documentElement.className}`)
   })
   orca.on('workspace.changed', () => {
     void req('context.get').then((ctx) => {

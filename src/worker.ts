@@ -1,5 +1,5 @@
-// Post-it worker: the single authority for notes. Panels and the board editor ask with
-// plugin.request; every mutation goes through the store here, then is posted to all views.
+// Post-it worker: the single authority for notes. The sidebar panel asks with
+// plugin.request; every mutation goes through the store here, then is posted back.
 // The worker runs as the user on the Orca host, so it owns the notes folder on disk.
 
 import fs from 'node:fs'
@@ -57,7 +57,7 @@ function defaultRoot(): { notes: string; backups: string } {
 
 function expandHome(input: string): string {
   const trimmed = input.trim()
-  if (trimmed === '' || trimmed === '~') return os.homedir()
+  if (trimmed === '~') return os.homedir()
   if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) return path.join(os.homedir(), trimmed.slice(2))
   return trimmed
 }
@@ -159,7 +159,9 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function invalidateContext(): void {
     contextCache = null
-    void getContext().then((context) => orca.panels.post('context.changed', { context }))
+    void getContext().then((context) =>
+      orca.panels.post('context.changed', { context: { ...context, suggestedAssociation: suggestedAssociation(context) } })
+    )
   }
 
   let startup: Promise<NoteStore | null> | null = null
@@ -238,12 +240,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     const s = await requireStore()
     const current = s.get(id)
     if (!current) return { note: null }
+    const sectionNotes = s.list().filter((n) => n.state === 'active' && sectionOf(n) === 'others')
     const note = await s.create({
       title: current.title,
       body: current.body,
       color: current.color,
       pinned: false,
-      association: current.association
+      association: current.association,
+      order: orderForNewSectionMember(sectionNotes)
     })
     await publishNotes(s.revision)
     return { note }
@@ -284,7 +288,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const s = await requireStore()
     const note = s.get(input.noteId)
     if (!note) return { ok: false, error: 'Note not found.' }
-    const key = `${input.noteId}:${input.mode}:${input.terminalId ?? input.sessionId ?? input.workspaceId ?? ''}:${input.agent ?? ''}`
+    const key = `${input.noteId}:${input.mode}:${input.terminalId ?? input.orcaSessionId ?? input.sessionId ?? input.workspaceId ?? ''}:${input.agent ?? ''}`
     if (inflight.has(key)) return { ok: false, error: 'A send for this note is already in progress.' }
     inflight.add(key)
     try {
@@ -310,7 +314,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   handle('storage.setDir', async ({ dir, create }) => {
-    const target = expandHome(String(dir ?? ''))
+    const raw = String(dir ?? '').trim()
+    const useDefault = raw === ''
+    const target = useDefault ? defaultRoot().notes : expandHome(raw)
     if (!isAbsoluteDir(target)) {
       return { state: storageState(), message: 'Enter an absolute folder path (e.g. /Users/you/Drive/Post-it).' }
     }
@@ -321,7 +327,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       exists = false
     }
     if (!exists) {
-      if (!create) {
+      if (!create && !useDefault) {
         return { state: { status: 'missing-dir' as const, dir: target, error: `Folder does not exist: ${target}`, conflicts: 0 }, message: `Folder does not exist: ${target}. Create it first, or choose "create".` }
       }
       try {
@@ -331,9 +337,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }
     const previous = activeStore
+    const resolvedPrev = previous ? path.resolve(previous.dir) : ''
+    const resolvedTarget = path.resolve(target)
+    const sameDir = Boolean(previous && resolvedPrev === resolvedTarget)
+    const nestedInPrev = Boolean(previous && resolvedTarget.startsWith(`${resolvedPrev}${path.sep}`))
     const hadNotes = previous !== null && previous.currentStatus.status === 'ok' && previous.list().length > 0
-    // Migrate: copy the current collection into an empty target folder.
-    if (hadNotes && previous) {
+    // Migrate: copy the current collection into an empty target folder (never into itself/child).
+    if (hadNotes && previous && !sameDir && !nestedInPrev) {
       const targetNotes = path.join(target, 'notes')
       let empty = true
       try {
@@ -349,11 +359,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         }
       }
     }
-    await orca.settings.set('storageDir', target).catch(() => {})
-    configuredDir = target
+    await orca.settings.set('storageDir', useDefault ? '' : target).catch(() => {})
+    configuredDir = useDefault ? '' : target
     await attachStore(target, true)
     await publishNotes(activeStore!.revision)
-    return { state: storageState(), message: `Notes folder set to ${target}` }
+    return { state: storageState(), message: useDefault ? `Using default notes folder: ${target}` : `Notes folder set to ${target}` }
   })
 
   handle('storage.refresh', async () => {

@@ -3,7 +3,7 @@
 export const SCHEMA_VERSION = 1
 export const NOTE_FILE_VERSION = 1
 
-/** Semantic color ids; ui/palette.ts resolves them to concrete colors per theme. */
+/** Semantic color ids; src/palette.ts resolves them to concrete colors per theme. */
 export const NOTE_COLORS = [
   'default',
   'yellow',

@@ -351,4 +351,30 @@ describe('panel UI in jsdom', () => {
     assert.equal((globalThis as any).document.querySelectorAll('.note img').length, 0)
     assert.ok($('.note .note-body')!.textContent!.includes('<img src=x'))
   })
+
+  test('edit dialog returns cleanly after canceling project picker and closes popover on menu actions', async () => {
+    await resetBoard()
+    const { worker } = C!
+    worker.handlers['note.create']!({ title: 'Edit me', body: 'original' })
+    await C!.orca.storage.set('notes.rev', Date.now())
+    await sleep(300)
+    const note = worker.notes[0]
+    // Open more menu and click duplicate -> popover must close
+    click($(`.note[data-id="${note.id}"] [data-act="more"]`)!)
+    await sleep(20)
+    assert.ok($('.pi-pop'), 'more menu opened')
+    click($('.pi-pop [data-act="duplicate"]')!)
+    await sleep(30)
+    assert.ok(!$('.pi-pop'), 'more menu closed after action')
+    // Open edit dialog -> open project/worktree dialog -> cancel -> edit dialog returns
+    click($(`.note[data-id="${note.id}"]`)!)
+    await sleep(20)
+    assert.ok($('dialog input.pi-title'), 'edit dialog opened')
+    click($('dialog [data-act="assoc"]')!)
+    await sleep(20)
+    assert.ok($('dialog [data-assoc="project"]'), 'assoc dialog opened')
+    click($('dialog [data-act="dlg-close"]')!)
+    await sleep(20)
+    assert.ok($('dialog input.pi-title'), 'edit dialog re-opened after closing assoc dialog')
+  })
 })

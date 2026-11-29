@@ -361,4 +361,22 @@ describe('storage settings', () => {
     assert.equal(status.state.dir, target)
     await worker.deactivate()
   })
+
+  test('setDir with empty string resets to default notes folder, not homedir', async () => {
+    const prevUserData = process.env.ORCA_USER_DATA_PATH
+    const fakeUserData = path.join(root, 'orca-user-data')
+    process.env.ORCA_USER_DATA_PATH = fakeUserData
+    try {
+      const host = makeHost()
+      const worker = await mountWorker(main, { host })
+      const res = await worker.request('storage.setDir', { dir: '', create: false })
+      assert.equal(res.state.status, 'ok')
+      assert.equal(res.state.dir, path.join(fakeUserData, 'plugins-data', 'post-it', 'notes'))
+      assert.notEqual(res.state.dir, os.homedir())
+      await worker.deactivate()
+    } finally {
+      if (prevUserData === undefined) delete process.env.ORCA_USER_DATA_PATH
+      else process.env.ORCA_USER_DATA_PATH = prevUserData
+    }
+  })
 })
