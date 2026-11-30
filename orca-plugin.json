@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "post-it",
   "name": "Post-it",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Colorful, local-first sticky notes for Orca. Capture now. Delegate later.",
   "author": {
     "name": "gentilfp",
@@ -12,6 +12,10 @@
   "repository": "https://github.com/gentilfp/orca-post-it",
   "homepage": "https://github.com/gentilfp/orca-post-it",
   "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Post-it sidebar panel in Orca showing colorful pinned and project-linked sticky notes"
+  },
   "engines": {
     "orca": ">=1.4.274"
   },
